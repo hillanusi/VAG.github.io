@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Learn French Vocabulary — Ebook</title>
+  <meta name="description" content="Learn the 500 most useful French words with this ebook. Instant download.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Ebook · Instant download</p>
+        <h1 id="hero-title">Speak everyday French with <span class="accent" data-book="wordCount"></span> essential words</h1>
+        <p class="lead">The words you actually need for travel, conversation and daily life, organised by topic so you can learn them fast.</p>
+        <div class="price-row">
+          <span class="old-price" data-book="oldPrice"></span>
+          <span class="price" data-book="price"></span>
+        </div>
+        <a class="btn btn-big buy-link" href="#">Get the ebook now</a>
+        <p class="small" data-book="delivery"></p>
+      </div>
+      <div class="cover" aria-hidden="true">
+        <div class="cover-flag"><span></span><span></span><span></span></div>
+        <div class="cover-title" data-book="title"></div>
+        <div class="cover-author" data-book="author"></div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="wrap">
+      <h2>What's inside</h2>
+      <ul class="topics" id="topics"></ul>
+    </section>
+
+    <section class="wrap">
+      <h2>Free preview</h2>
+      <p>Here are a few words straight from the book:</p>
+      <div class="sample" id="sample"></div>
+      <button class="btn btn-ghost" onclick="Agent.startQuiz();">Test yourself with a free mini-quiz →</button>
+    </section>
+
+    <section class="wrap">
+      <h2>Questions</h2>
+      <details><summary>Is it for beginners?</summary><p>Yes. You don't need any French to start. The words go from basic to more advanced.</p></details>
+      <details><summary>What format is it?</summary><p data-book="formats"></p></details>
+      <details><summary>How do I get it?</summary><p data-book="delivery"></p></details>
+      <details class="refund-faq"><summary>Is there a guarantee?</summary><p data-book="refundPolicy"></p></details>
+      <p class="small">Got another question? <a href="#" onclick="Agent.open(); return false;">Ask our assistant</a>, who replies straight away.</p>
+    </section>
+
+    <section class="wrap cta">
+      <h2>Start learning French today</h2>
+      <a class="btn btn-big buy-link" href="#">Buy for <span data-book="price"></span></a>
+      <p class="small website-line">More on the book's website: <a class="site-link" href="#" target="_blank" rel="noopener"></a></p>
+    </section>
+  </main>
+
+  <footer class="wrap small">© <span id="year"></span> <span data-book="author"></span></footer>
+
+  <!-- Sales assistant -->
+  <button id="agent-toggle" aria-label="Chat with the assistant">💬 Questions? Chat with me</button>
+  <div id="agent" hidden>
+    <div class="agent-head">
+      <div><strong>Camille</strong> 🇫🇷<br><span class="small">Book assistant · online</span></div>
+      <button id="agent-close" aria-label="Close">×</button>
+    </div>
+    <div id="agent-log" aria-live="polite"></div>
+    <div id="agent-chips"></div>
+    <form id="agent-form">
+      <input id="agent-input" autocomplete="off" placeholder="Ask anything about the book…">
+      <button class="btn">Send</button>
+    </form>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="agent.js"></script>
+</body>
+</html>
