@@ -14,7 +14,7 @@ from telegram import InputFile, Update
 from telegram.constants import ChatAction
 from telegram.ext import (Application, CommandHandler, ContextTypes, MessageHandler, filters)
 
-import alerts, autotrade, binance_live, brain, chart_image, charts, market, portfolio, signals, storage, tracker, wallets, whales
+import alerts, autotrade, binance_live, brain, chart_image, charts, market, portfolio, screener, signals, storage, tracker, wallets, whales
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("midas")
@@ -28,9 +28,11 @@ HELP = """👑 *Midas*, your crypto analyst
 /signal eurusd · /signal gold: forex and metals
 /day btc · /day gold: ⚡ day trade (opens and closes today)
 /dayscan: best day trades on the watchlist
+/hunt · /dayhunt: 🌐 screen the WHOLE market (every liquid coin, longs + shorts) for the best trade
 /watchlist pepe wif link gold: set your own scan list
 /scan trending · /dayscan trending: scan today's hottest coins
 /scan top · /scan top 50 · /dayscan top: scan the top 30 (or up to 50) coins by market cap
+/scan all = /hunt (whole market) · the auto-trader hunts the whole market when your watchlist is empty
 Works with ANY coin: /signal pepe, /day wif, /signal render…
 
 *Whales* 🐋
@@ -354,6 +356,14 @@ async def scan(update: Update, ctx):
     await _scan(update, ctx, mode="swing")
 
 
+async def hunt(update: Update, ctx):
+    await _scan(update, ctx, mode="swing", args=["all"])
+
+
+async def dayhunt(update: Update, ctx):
+    await _scan(update, ctx, mode="day", args=["all"])
+
+
 async def watchlist_cmd(update: Update, ctx):
     chat = update.effective_chat.id
     if ctx.args and ctx.args[0].lower() in ("reset", "clear", "default"):
@@ -367,18 +377,33 @@ async def watchlist_cmd(update: Update, ctx):
     await reply(update, f"👀 Your watchlist: {', '.join(cur)}\nChange it: /watchlist btc pepe wif gold\nReset: /watchlist reset")
 
 
-async def _scan(update: Update, ctx, mode: str):
+async def _scan(update: Update, ctx, mode: str, args: list[str] | None = None):
     if not await guard(update):
         return
-    first = ctx.args[0].lower() if ctx.args else ""
-    if first in ("trending", "hot"):
+    args = ctx.args if args is None else args
+    first = args[0].lower() if args else ""
+    label = "day trades" if mode == "day" else "setups"
+    notes: dict[str, str] = {}
+    if first in ("all", "market", "any"):
+        await reply(update, f"🌐 Screening the whole market for {label}: every liquid coin, longs and shorts… ~1-2 min")
+        await typing(update, ctx)
+        try:
+            cands, n = await screener.scan_market(mode)
+        except screener.ScreenError as e:
+            return await reply(update, str(e))
+        if not cands:
+            return await reply(update, f"⏸ Screened {n} coins: nothing clean right now. Waiting is a position too.")
+        await reply(update, screener.render(cands, n))
+        syms = [c["base"] for c in cands]
+        notes = {c["base"]: screener.note(c) for c in cands}
+    elif first in ("trending", "hot"):
         try:
             syms = [c["symbol"] for c in (await market.trending())[:7]]
         except market.MarketError as e:
             return await reply(update, str(e))
     elif first == "top":
         try:
-            n = max(5, min(int(ctx.args[1]), 50)) if len(ctx.args) > 1 else 30
+            n = max(5, min(int(args[1]), 50)) if len(args) > 1 else 30
         except ValueError:
             n = 30
         try:
@@ -386,11 +411,11 @@ async def _scan(update: Update, ctx, mode: str):
         except market.MarketError as e:
             return await reply(update, str(e))
     else:
-        syms = ctx.args or storage.get_watchlist(update.effective_chat.id) or WATCHLIST
-    label = "day trades" if mode == "day" else "setups"
+        syms = args or storage.get_watchlist(update.effective_chat.id) or WATCHLIST
     names = ", ".join(s.upper() for s in syms[:12]) + (f" +{len(syms) - 12} more" if len(syms) > 12 else "")
-    await reply(update, f"🛰 Scanning {len(syms)} markets for {label}: {names}\n"
-                        f"{'This takes 1-3 min for a big scan…' if len(syms) > 10 else ''}")
+    if not notes:
+        await reply(update, f"🛰 Scanning {len(syms)} markets for {label}: {names}\n"
+                            f"{'This takes 1-3 min for a big scan…' if len(syms) > 10 else ''}")
     await typing(update, ctx)
     tfs = ("1h", "15m", "5m") if mode == "day" else ("1d", "4h", "1h")
     sem = asyncio.Semaphore(6)          # read several charts at once, but politely
@@ -414,7 +439,7 @@ async def _scan(update: Update, ctx, mode: str):
     if not picks:
         return await reply(update, "⏸ No clean setups on the watchlist right now. Patience pays.")
     for s in picks:
-        sig = await signals.generate(s, mode=mode)
+        sig = await signals.generate(s, notes.get(s, ""), mode=mode)
         await deliver(update, ctx, sig)
 
 
@@ -572,13 +597,16 @@ async def auto_cycle(bot, acc: dict, verbose: bool = False):
         log.exception("auto cycle failed")
         status, sig, sid, size = f"🤖 Cycle error: {e}", None, None, None
     autotrade.update_account(chat, last_scan=int(dt.datetime.now(dt.timezone.utc).timestamp()))
+    if size and size.get("risk_factor", 1) < 1:
+        status += (f"\n⚖️ Risk scaled to {size['risk_factor'] * 100:.0f}% of normal "
+                   f"(confidence {sig.get('confidence')}/10" + (", correlated with an open trade)" if size.get("correlated") else ")"))
     if sid and sig and autotrade.is_live(autotrade.get_account(chat)):
         text = (f"🔌 *Auto-trader: Binance {binance_live.env_label()}* (risk ${size['risk_usd']:.2f}, "
                 f"size ≈ ${size['notional']:,.2f}, {size['leverage']:g}x)\n{status}\n\n" + signals.render(sig, sid))
         await send(bot, chat, text)
     elif sid and sig:
         text = (f"🤖 *Auto-trader opened a PAPER trade* (risk ${size['risk_usd']:.2f}, "
-                f"size {size['qty']:.6g} ≈ ${size['notional']:,.2f}, {size['leverage']:g}x)\n\n"
+                f"size {size['qty']:.6g} ≈ ${size['notional']:,.2f}, {size['leverage']:g}x)\n{status}\n\n"
                 + signals.render(sig, sid))
         await send(bot, chat, text)
         try:
@@ -784,6 +812,7 @@ def main():
                      ("delalert", del_alert), ("brief", brief),
                      ("signal", signal_cmd), ("scan", scan), ("signals", list_signals),
                      ("stats", stats_cmd), ("day", day_cmd), ("dayscan", dayscan),
+                     ("hunt", hunt), ("dayhunt", dayhunt),
                      ("watchlist", watchlist_cmd), ("whales", whales_cmd), ("whalealert", whalealert_cmd),
                      ("whalealerts", whalealerts_cmd), ("delwhale", delwhale_cmd), ("weekly", weekly_cmd),
                      ("balance", balance_cmd), ("risk", risk_cmd), ("resume", resume_cmd),

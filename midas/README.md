@@ -10,6 +10,10 @@ auto-trader runs on a paper (pretend) account, and only trades on Binance if you
   then gives one trade in a copy-paste block (entry zone, stop loss, TP1, TP2, risk/reward, confidence)
   or **NO TRADE** if there's no edge. Every trade is checked: stop loss on the right side, R:R ≥ 1.5, entry near the real price.
 - **Scan**: `/scan` checks your watchlist and gives the 1-2 best setups.
+- **Hunt the whole market**: `/hunt` (swing) or `/dayhunt` (day trades) screens every liquid coin on Binance,
+  longs and shorts. A free local scorer ranks them all on trend, structure, pullback location, RSI, momentum,
+  divergence, volume and BTC's trend. Counter-trend setups and coins that already ran 25%+ today are filtered out.
+  Only the best few get the full AI research, so a 120-coin hunt costs about the same as one signal.
 - **Track record**: every signal is scored against real candles (TP1, TP2 or SL). You get pinged on each hit,
   and `/stats` shows the real win rate and total R. **Paper trade until it has 30+ scored trades with positive R.**
 - **Research**: ask anything in plain language ("Is SOL a good long-term bet?", "Why is BTC down today?").
@@ -39,6 +43,7 @@ auto-trader runs on a paper (pretend) account, and only trades on Binance if you
 | `/scan` | Best setups on your watchlist |
 | `/day btc` / `/day gold` | ⚡ Day trade (opens and closes today) |
 | `/dayscan` | Best day trades on your watchlist |
+| `/hunt` · `/dayhunt` | Screen the whole liquid market for the best trade (same as `/scan all`) |
 | `/scan top` · `/scan top 50` | Scan the top 30 (or up to 50) coins by market cap |
 | `/watchlist pepe wif gold` | Set your own scan list (`/scan trending` = hottest coins) |
 | `/whales pepe` | Are whales buying or selling right now? |
@@ -76,6 +81,7 @@ portfolio.py  Valuation and P/L
 alerts.py     Alert checker
 storage.py    SQLite database
 autotrade.py  Auto-trader: paper account + risk engine
+screener.py   Whole-market screener (free local scoring, then AI on the best few)
 binance_live.py  Binance USDⓈ-M Futures execution (demo or real)
 derivatives.py   Funding, open interest, long/short ratio
 whales.py     Big trades on exchanges and DEX pools
@@ -91,6 +97,9 @@ chart_image.py   Chart pictures with trade levels
 Midas trades a pretend account with real prices and fees: 1% risk per trade, -3% daily stop, max 3 trades/day
 and 2 open, min confidence 6/10, max 2x leverage, drawdown breaker (-15% from peak = 48h pause), safety stop
 below 50% of the start, losing-streak pause. First goal $300, day trading unlocks at $500.
+It hunts the whole liquid market when your watchlist is empty (set `/watchlist` to limit it).
+Extra risk rules: full risk only at confidence 8+ (85% at 7, 70% at 6), half risk on a second trade in the same
+direction (alts move together), and no thin DEX-only coins.
 ## Binance live trading (USDⓈ-M Futures, long + short)
 Set `BINANCE_API_KEY`, `BINANCE_API_SECRET` and `BINANCE_DEMO=1` (demo, default) or `BINANCE_DEMO=0` (real money)
 in Railway, then `/live on` (real money needs `/live on CONFIRM`). Isolated margin, max 2x, stop loss + TP1/TP2 placed

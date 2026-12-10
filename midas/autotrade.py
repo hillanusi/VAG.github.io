@@ -20,6 +20,11 @@ Risk engine (all changeable in Telegram):
   - Losing-streak pause (shared with manual signals)
   - Day trading only unlocks once the balance reaches the unlock level ($500 by default)
   - Daily profit target only applies after the unlock
+  - Confidence sizing: full risk only at confidence 8+, 85% at 7, 70% at 6, 60% at 5
+  - Correlation: alts move together, so a second trade in the same direction as an open one gets half risk
+  - Only exchange-listed coins with real liquidity (no thin DEX-only tokens)
+
+Where it looks: your /watchlist if you set one, otherwise the whole liquid market (screener.py).
 """
 import asyncio
 import datetime as dt
@@ -29,6 +34,7 @@ import time
 
 import charts
 import market
+import screener
 import signals
 import storage
 import binance_live
@@ -171,11 +177,17 @@ def risk_check(acc: dict, symbol: str | None = None) -> str | None:
     return None
 
 
-def size_trade(acc: dict, sig: dict) -> dict:
-    """Risk-based size, capped by max leverage."""
+def conf_factor(conf: int) -> float:
+    """Bet more only when more evidence agrees."""
+    return 1.0 if conf >= 8 else 0.85 if conf == 7 else 0.7 if conf == 6 else 0.6
+
+
+def size_trade(acc: dict, sig: dict, same_dir_open: int = 0) -> dict:
+    """Risk-based size, scaled by confidence and correlation, capped by max leverage."""
     entry = (sig["entry_low"] + sig["entry_high"]) / 2
     per_unit = abs(entry - sig["stop_loss"])
-    risk_usd = acc["balance"] * acc["risk_pct"] / 100
+    factor = conf_factor(sig.get("confidence", 0)) * (0.5 if same_dir_open else 1.0)
+    risk_usd = acc["balance"] * acc["risk_pct"] / 100 * factor
     qty = risk_usd / per_unit if per_unit else 0
     notional = qty * entry
     cap = acc["balance"] * acc["max_leverage"]
@@ -184,7 +196,8 @@ def size_trade(acc: dict, sig: dict) -> dict:
         notional = cap
         risk_usd = qty * per_unit
     return {"risk_usd": round(risk_usd, 4), "qty": qty, "notional": round(notional, 2),
-            "leverage": round(notional / acc["balance"], 2) if acc["balance"] else 0}
+            "leverage": round(notional / acc["balance"], 2) if acc["balance"] else 0,
+            "risk_factor": round(factor, 2), "correlated": bool(same_dir_open)}
 
 
 def record_trade(acc: dict, sig_id: int, sig: dict, size: dict):
@@ -284,6 +297,34 @@ async def _reads(syms: list[str], tfs: tuple) -> dict:
     return {k: v for k, v in await asyncio.gather(*(one(s) for s in syms)) if v}
 
 
+async def _candidates(acc: dict, watch: list[str], mode: str) -> tuple[list[str], dict, int]:
+    """Coins to research: the watchlist, or the best of the whole market. Live = Binance Futures only."""
+    notes = {}
+    if watch:
+        syms = list(watch)
+    else:
+        try:
+            cands, n = await screener.scan_market(mode, top=10 if is_live(acc) else 6)
+            syms = [c["base"] for c in cands]
+            notes = {c["base"]: screener.note(c) for c in cands}
+        except screener.ScreenError:
+            try:
+                syms = await market.top_coins(15)
+            except market.MarketError:
+                syms = ["BTC", "ETH", "SOL", "BNB", "XRP"]
+    n = len(syms) if watch or not notes else n
+    if is_live(acc):
+        listed = []
+        for x in syms:
+            try:
+                if await binance_live.futures_symbol(x):
+                    listed.append(x)
+            except binance_live.LiveError:
+                pass
+        syms = listed[:6]
+    return syms, notes, n
+
+
 def pick_mode(acc: dict) -> str:
     unlocked = acc["balance"] >= acc["unlock_balance"]
     hour = dt.datetime.now(dt.timezone.utc).hour
@@ -303,37 +344,26 @@ async def run_once(acc: dict) -> tuple[str, dict | None, int | None, dict | None
     if reason:
         return f"🤖 No new trade: {reason}.", None, None, None
     mode = pick_mode(acc)
-    syms = storage.get_watchlist(acc["chat_id"])
-    if not syms:
-        try:
-            syms = await market.top_coins(15)
-        except market.MarketError:
-            syms = ["BTC", "ETH", "SOL", "BNB", "XRP"]
-    if is_live(acc):                       # live: only coins listed on Binance Futures
-        listed = []
-        for x in syms:
-            try:
-                if await binance_live.futures_symbol(x):
-                    listed.append(x)
-            except binance_live.LiveError:
-                pass
-        syms = listed
-        if not syms:
-            return "🔌 None of your coins are on Binance Futures.", None, None, None
+    watch = storage.get_watchlist(acc["chat_id"])
     modes = ["day", "swing"] if mode == "day" else ["swing"]     # after unlock: day first, swing as fallback
-    picks, reads = [], {}
+    picks, reads, notes, screened = [], {}, {}, 0
     for mode in modes:
+        syms, notes, n = await _candidates(acc, watch, mode)
+        screened = max(screened, n)
+        if not syms:
+            continue
         tfs = ("1h", "15m", "5m") if mode == "day" else ("1d", "4h", "1h")
         reads = await _reads(syms, tfs)
         if reads:
             picks = await signals.pick_best(reads, max_picks=1)
         if picks:
             break
-    if not reads:
-        return "🤖 No new trade: couldn't load charts.", None, None, None
+    where = "your watchlist" if watch else f"{screened} liquid coins"
     if not picks:
-        return f"🤖 Scanned {len(reads)} markets ({'/'.join(modes)}): no clean setup. Waiting is a position too.", None, None, None
-    sig = await signals.generate(picks[0], mode=mode)
+        return f"🤖 Screened {where} ({'/'.join(modes)}): no clean setup. Waiting is a position too.", None, None, None
+    sig = await signals.generate(picks[0], notes.get(picks[0], ""), mode=mode)
+    if "DEX" in (sig.get("source") or ""):
+        return f"🤖 {sig['symbol']}: only trades on a DEX pool, too thin for the auto-trader. Skipped.", sig, None, None
     if sig["direction"] == "NO_TRADE":
         return f"🤖 {sig['symbol']}: research said NO TRADE. " + (sig.get("reasons") or [""])[0][:150], sig, None, None
     if sig.get("confidence", 0) < acc["min_conf"]:
@@ -341,7 +371,8 @@ async def run_once(acc: dict) -> tuple[str, dict | None, int | None, dict | None
     reason = risk_check(acc, sig["symbol"])
     if reason:
         return f"🤖 {sig['symbol']} skipped: {reason}.", sig, None, None
-    size = size_trade(acc, sig)
+    same_dir = sum(1 for o in open_trades(acc["chat_id"]) if o["direction"] == sig["direction"])
+    size = size_trade(acc, sig, same_dir)
     sig["auto"] = True
     if is_live(acc):
         sid = storage.save_signal(acc["chat_id"], sig)
@@ -386,7 +417,7 @@ def stats_text(acc: dict) -> str:
              f"Today: {today_stats(acc['chat_id'])['pnl']:+.2f}$",
              f"\n*Rules*: risk {acc['risk_pct']:g}%/trade · daily stop -{acc['daily_loss_pct']:g}% · "
              f"max {acc['max_trades_day']} trades/day, {acc['max_open']} open · min conf {acc['min_conf']}/10 · "
-             f"max lev {acc['max_leverage']:g}x",
+             f"max lev {acc['max_leverage']:g}x · full risk only at conf 8+ · half risk on a correlated 2nd trade",
              f"First goal ${goal_of(acc):,.0f}: " + ("✅ reached" if acc["balance"] >= goal_of(acc)
                                                        else f"${goal_of(acc) - acc['balance']:,.2f} to go"),
              f"Day trading unlocks at ${unlock:,.0f}: "

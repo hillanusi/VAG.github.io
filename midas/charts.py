@@ -228,6 +228,9 @@ async def candles(sym: dict, tf: str, limit: int = 300) -> list[dict]:
     if len(out) < 30:
         raise ChartError(f"Not enough history for {sym['display']} on {tf} (coin may be too new).")
     _cache[key] = (time.time(), out)
+    if len(_cache) > 600:                       # drop stale entries (market scans touch hundreds of charts)
+        for k in [k for k, v in _cache.items() if time.time() - v[0] > 60]:
+            _cache.pop(k, None)
     return out
 
 
