@@ -3,68 +3,74 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Learn French Vocabulary — Ebook</title>
-  <meta name="description" content="Learn the 500 most useful French words with this ebook. Instant download.">
+  <title>French with Ahmad: 500 Words of French (Ebook)</title>
+  <meta name="description" content="500 everyday French words with English meanings and pronunciation guides. A 46-page PDF ebook by Ahmad Hillany.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="hero">
     <div class="wrap hero-grid">
       <div>
-        <p class="eyebrow">Ebook · Instant download</p>
-        <h1 id="hero-title">Speak everyday French with <span class="accent" data-book="wordCount"></span> essential words</h1>
-        <p class="lead">The words you actually need for travel, conversation and daily life, organised by topic so you can learn them fast.</p>
+        <p class="eyebrow">PDF ebook · by <span data-book="author"></span></p>
+        <h1>Speak everyday French with <span class="accent"><span data-book="wordCount"></span> essential words</span></h1>
+        <p class="lead">For the first hello, the café order, and the conversation you've been meaning to start. Every word comes with its English meaning and an easy pronunciation guide.</p>
+        <ul class="facts">
+          <li><b data-book="pages"></b> pages</li>
+          <li><b data-book="chapters"></b> everyday chapters</li>
+          <li><b>✓</b> pronunciation guides</li>
+        </ul>
         <div class="price-row">
           <span class="old-price" data-book="oldPrice"></span>
           <span class="price" data-book="price"></span>
+          <span class="small">one-time · no subscription</span>
         </div>
-        <a class="btn btn-big buy-link" href="#">Get the ebook now</a>
-        <p class="small" data-book="delivery"></p>
+        <button class="btn btn-big" onclick="Agent.order()">Get the ebook</button>
+        <p class="small">You email Ahmad, he sends you a payment link, and then you download the book.</p>
       </div>
-      <div class="cover" aria-hidden="true">
-        <div class="cover-flag"><span></span><span></span><span></span></div>
-        <div class="cover-title" data-book="title"></div>
-        <div class="cover-author" data-book="author"></div>
-      </div>
+      <img class="cover" src="images/cover.jpg" alt="French with Ahmad: 500 Words of French, book cover">
     </div>
   </header>
 
   <main>
     <section class="wrap">
       <h2>What's inside</h2>
+      <p>One chapter for each of the little moments that make up your day:</p>
       <ul class="topics" id="topics"></ul>
     </section>
 
     <section class="wrap">
-      <h2>Free preview</h2>
-      <p>Here are a few words straight from the book:</p>
+      <h2>Real pages from the book</h2>
+      <p>No guessing. Have a look:</p>
+      <div class="pages" id="pages"></div>
       <div class="sample" id="sample"></div>
-      <button class="btn btn-ghost" onclick="Agent.startQuiz();">Test yourself with a free mini-quiz →</button>
+      <button class="btn btn-ghost" onclick="Agent.startQuiz()">Test yourself with a free mini-quiz →</button>
     </section>
 
     <section class="wrap">
       <h2>Questions</h2>
-      <details><summary>Is it for beginners?</summary><p>Yes. You don't need any French to start. The words go from basic to more advanced.</p></details>
-      <details><summary>What format is it?</summary><p data-book="formats"></p></details>
-      <details><summary>How do I get it?</summary><p data-book="delivery"></p></details>
-      <details class="refund-faq"><summary>Is there a guarantee?</summary><p data-book="refundPolicy"></p></details>
-      <p class="small">Got another question? <a href="#" onclick="Agent.open(); return false;">Ask our assistant</a>, who replies straight away.</p>
+      <details><summary>Do I need to know French already?</summary><p>No. You can start from zero. Every word has its English meaning and a simple written pronunciation guide.</p></details>
+      <details><summary>Is it a printed book?</summary><p>It's <span data-book="formats"></span>. Nothing is shipped.</p></details>
+      <details><summary>How do I buy it?</summary><p><span data-book="delivery"></span>.</p></details>
+      <details><summary>Does it include audio?</summary><p>It has written pronunciation guides for every word (like <i>bonjour: bon-ZHOOR</i>), but no audio recordings.</p></details>
+      <details><summary>Can I get a refund?</summary><p><span data-book="refundPolicy"></span>.</p></details>
+      <p class="small">Got another question? <a href="#" onclick="Agent.open(); return false;">Ask Camille</a>, our assistant, who replies straight away.</p>
     </section>
 
     <section class="wrap cta">
-      <h2>Start learning French today</h2>
-      <a class="btn btn-big buy-link" href="#">Buy for <span data-book="price"></span></a>
-      <p class="small website-line">More on the book's website: <a class="site-link" href="#" target="_blank" rel="noopener"></a></p>
+      <h2>Make room for a little French</h2>
+      <p>A page. A coffee. A little progress.</p>
+      <button class="btn btn-big" onclick="Agent.order()">Get it for <span data-book="price"></span></button>
+      <p class="small">More on the book's website: <a class="site-link" target="_blank" rel="noopener"></a></p>
     </section>
   </main>
 
-  <footer class="wrap small">© <span id="year"></span> <span data-book="author"></span></footer>
+  <footer class="wrap small">© <span id="year"></span> French with Ahmad · <a class="mail-link"></a></footer>
 
   <!-- Sales assistant -->
   <button id="agent-toggle" aria-label="Chat with the assistant">💬 Questions? Chat with me</button>
   <div id="agent" hidden>
     <div class="agent-head">
-      <div><strong>Camille</strong> 🇫🇷<br><span class="small">Book assistant · online</span></div>
+      <div><strong>Camille</strong> 🇫🇷<br><span class="small">French with Ahmad assistant · online</span></div>
       <button id="agent-close" aria-label="Close">×</button>
     </div>
     <div id="agent-log" aria-live="polite"></div>
@@ -74,6 +80,8 @@
       <button class="btn">Send</button>
     </form>
   </div>
+
+  <div id="lightbox" hidden onclick="this.hidden=true"><img alt=""></div>
 
   <script src="config.js"></script>
   <script src="agent.js"></script>

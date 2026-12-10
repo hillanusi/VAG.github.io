@@ -1,46 +1,67 @@
 // =====================================================================
-//  EDIT THIS FILE ONLY — everything on the site and in the sales agent
-//  reads from here. Replace the placeholder values with your real ones.
+//  EDIT THIS FILE ONLY. Everything on the site and in the sales
+//  assistant (Camille) reads from here.
 // =====================================================================
 window.BOOK = {
-  title: "500 Essential French Words",          // your book's title
-  author: "Your Name",                           // your name / brand
-  price: "$9.99",                                // the price shown everywhere
-  oldPrice: "",                                  // e.g. "$19.99" to show a discount, or "" for none
-  buyUrl: "https://your-store-link.com",         // Gumroad / Payhip / Stripe / Amazon Kindle link
-  bookWebsite: "",                               // your existing book website, or "" to hide
+  title: "French with Ahmad",
+  subtitle: "500 Words of French",
+  author: "Ahmad Hillany",
+  price: "$4.99",
+  oldPrice: "",                       // e.g. "$9.99" to show a discount, or "" for none
   wordCount: 500,
-  formats: "PDF (works on phone, tablet, computer and e-readers)",
-  delivery: "Instant download right after payment",
-  refundPolicy: "",                              // e.g. "30-day money-back guarantee", or "" to hide
-  hasAudio: false,                               // true if the book includes audio pronunciation
-  contactEmail: "",                              // optional, shown for questions the agent can't answer
+  pages: 46,
+  chapters: 10,
 
-  // Topics covered in the book (shown on the page and used by the agent)
+  // How a sale closes: the customer emails Ahmad, Ahmad replies with a payment link,
+  // and after payment the customer downloads the book.
+  orderEmail: "Ahmad_hillany_321@hotmail.com",
+  bookWebsite: "https://frenchwithahmad.com",
+  // Optional second option for people who want to pay right away. Set to "" to hide it.
+  instantBuyUrl: "https://frenchwithahmad.com/checkout.php",
+
+  formats: "a PDF ebook you can read on your phone, tablet or computer, or print a personal copy",
+  delivery: "Email Ahmad, he sends you a payment link, and once you've paid you download the PDF straight away",
+  refundPolicy: "Refunds are reviewed individually. Just email Ahmad with your order details",
+  hasAudio: false,                    // the book has written pronunciation guides, not audio
+
   topics: [
-    "Greetings & introductions",
-    "Numbers, days & time",
-    "Food & restaurants",
-    "Travel & directions",
-    "Family & people",
-    "Home & everyday objects",
-    "Shopping & money",
-    "The 100 most common verbs",
+    "Greetings & polite expressions",
+    "Introducing yourself",
+    "Family & relationships",
+    "Numbers",
+    "Days, months, time & dates",
+    "Food & drinks",
+    "At the restaurant",
+    "Shopping",
+    "Clothing & accessories",
+    "Home & furniture",
+    "Bonus: practice sentences",
   ],
 
-  // A free sample of words from the book (used in the preview and the quiz)
+  // Real words from the book's sample pages (pages 3 and 23)
   sample: [
-    { fr: "bonjour", en: "hello" },
-    { fr: "merci", en: "thank you" },
-    { fr: "la maison", en: "the house" },
-    { fr: "manger", en: "to eat" },
-    { fr: "le pain", en: "bread" },
-    { fr: "la gare", en: "the train station" },
-    { fr: "aujourd'hui", en: "today" },
-    { fr: "l'ami", en: "the friend" },
-    { fr: "acheter", en: "to buy" },
-    { fr: "la voiture", en: "the car" },
-    { fr: "l'eau", en: "water" },
-    { fr: "demain", en: "tomorrow" },
+    { fr: "Bonjour", say: "bon-ZHOOR", en: "Hello" },
+    { fr: "Bonsoir", say: "bon-SWAHR", en: "Good evening" },
+    { fr: "Au revoir", say: "oh ruh-VWAHR", en: "Goodbye" },
+    { fr: "À bientôt", say: "ah byan-TOH", en: "See you soon" },
+    { fr: "Bonne nuit", say: "bun NWEE", en: "Good night" },
+    { fr: "Merci beaucoup", say: "mer-SEE boh-KOO", en: "Thank you very much" },
+    { fr: "De rien", say: "duh ree-AHN", en: "You're welcome" },
+    { fr: "S'il vous plaît", say: "seel voo PLAH", en: "Please" },
+    { fr: "Bienvenue", say: "byan-vuh-NEW", en: "Welcome" },
+    { fr: "L'eau", say: "loh", en: "Water" },
+    { fr: "Le pain", say: "luh PAN", en: "Bread" },
+    { fr: "Le fromage", say: "luh fro-MAZH", en: "Cheese" },
+    { fr: "Le poulet", say: "luh poo-LAY", en: "Chicken" },
+    { fr: "Le beurre", say: "luh BUHR", en: "Butter" },
+    { fr: "Le lait", say: "luh LAY", en: "Milk" },
+    { fr: "L'œuf", say: "luhf", en: "Egg" },
+  ],
+
+  // Sample pages shown in the preview section
+  previewPages: [
+    { img: "images/sample-greetings.jpg", label: "Chapter 1: Greetings (page 3)" },
+    { img: "images/sample-food.jpg", label: "Chapter 6: Food & drinks (page 23)" },
+    { img: "images/sample-practice.jpg", label: "Practice sentences (page 43)" },
   ],
 };
