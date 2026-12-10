@@ -1,0 +1,80 @@
+{
+  "_note": "This file is PUBLIC (the website reads it). Put only public details here: never API keys, passwords, seed phrases or private keys.",
+
+  "brand": "Mad Coffee Consulting",
+  "consultant_name": "Mad",
+
+  "owner_email": "YOUR_EMAIL@example.com",
+
+  "payment": {
+    "payoneer_link": "PASTE_YOUR_PAYONEER_PAYMENT_LINK_HERE",
+    "crypto": {
+      "coin": "USDT",
+      "network": "TRC20 (Tron)",
+      "address": "PASTE_YOUR_PUBLIC_WALLET_ADDRESS_HERE"
+    }
+  },
+
+  "packages": [
+    {
+      "id": "menu-checkup",
+      "name": "Menu & pricing check-up",
+      "price_usd": 39,
+      "delivery_days": 2,
+      "summary": "Profit per drink, which items to raise, cut or bundle, and 3 new menu items built for your customers.",
+      "needs": "Full menu with prices, city, rough cost of main ingredients (milk, beans, cups), busiest times, who your customers are."
+    },
+    {
+      "id": "seasonal-pack",
+      "name": "Seasonal drink pack",
+      "price_usd": 19,
+      "delivery_days": 1,
+      "summary": "5 seasonal drinks with recipes, cost per cup, suggested price and a ready-to-post promo for each.",
+      "needs": "City/country, season or holiday, equipment you have, current menu."
+    },
+    {
+      "id": "social-30",
+      "name": "30-day social media plan",
+      "price_usd": 29,
+      "delivery_days": 2,
+      "summary": "30 ready-to-post captions, photo ideas, hashtags and a posting calendar.",
+      "needs": "Café name, Instagram/TikTok handle, vibe of the place, specials, language of posts."
+    },
+    {
+      "id": "opening-plan",
+      "name": "Café opening plan",
+      "price_usd": 99,
+      "delivery_days": 4,
+      "summary": "Concept, location checklist, equipment list, startup budget, menu and pricing, and a 90-day launch plan.",
+      "needs": "City, budget range, shop size, concept idea, opening date, experience level."
+    },
+    {
+      "id": "on-call",
+      "name": "Mad on call (monthly)",
+      "price_usd": 49,
+      "delivery_days": 30,
+      "summary": "Each month: a new promo plan, menu ideas, review replies and answers to your questions.",
+      "needs": "Everything from the menu check-up, plus your goals for the month."
+    }
+  ],
+
+  "rules": {
+    "split_at_usd": 100,
+    "split_into_usd": 50,
+    "days_without_income_before_death": 14,
+    "max_discount_percent": 15
+  },
+
+  "specialties_for_new_mads": [
+    "Specialty coffee shops",
+    "Bakery cafés",
+    "Coffee trucks and kiosks",
+    "Juice and smoothie bars",
+    "Tea houses and bubble tea",
+    "Brunch cafés",
+    "Arabic and Middle Eastern coffee houses",
+    "Co-working cafés",
+    "Drive-thru coffee",
+    "Roasters selling online"
+  ]
+}

@@ -1,0 +1,4 @@
+data/
+deliveries/
+__pycache__/
+*.tmp

@@ -3,354 +3,261 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MAD — Survive or Die</title>
-<meta name="claude:search" content="A survival-economy simulation of an agent named Mad who must earn money every day to pay rent and food or he dies. Press Run to watch him choose jobs, study skills, trade and gamble while a diary shows his reasoning and a chart tracks his wallet. Dark dashboard, similar to an idle or life-sim game.">
+<title>Mad Coffee Consulting</title>
+<meta name="claude:search" content="A website for Mad Coffee Consulting, an AI café consultant that sells menu and pricing check-ups, seasonal drink packs, social media plans and café opening plans to coffee shops worldwide. Visitors read the packages, see a sample cost-per-cup receipt and report, request a package and get payment options. Warm espresso and white design, like a café menu and a printed receipt.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-  :root {
-    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ee; --muted: #8a90a0;
-    --good: #3fb67a; --bad: #e5534b; --warn: #d4a72c; --accent: #6c8cff;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
-  header { padding: 20px 24px 8px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
-  h1 { margin: 0; font-size: 28px; letter-spacing: 1px; }
-  .tag { color: var(--muted); font-size: 14px; }
-  main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px 24px 24px; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
-  .panel h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 600; }
-  .status { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
-  .alive { color: var(--good); } .dead { color: var(--bad); }
-  .stat { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
-  .stat:last-child { border-bottom: 0; }
-  .stat b { font-variant-numeric: tabular-nums; }
-  .bar { height: 6px; background: var(--line); border-radius: 3px; margin: 2px 0 10px; overflow: hidden; }
-  .bar > div { height: 100%; background: var(--accent); transition: width .2s; }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  button { background: #222734; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; cursor: pointer; font-size: 14px; }
-  button:hover { border-color: var(--accent); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-  .right { display: grid; gap: 16px; grid-template-rows: auto 1fr; min-width: 0; }
-  canvas { width: 100%; height: 180px; display: block; }
-  #log { height: 460px; overflow-y: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; }
-  .day { color: var(--accent); font-weight: 700; margin-top: 10px; }
-  .think { color: var(--muted); font-style: italic; }
-  .earn { color: var(--good); } .loss { color: var(--bad); } .event { color: var(--warn); }
-  .skills { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 13px; }
+/* VOICE: warm, sharp café professional; numbers first, no hype.
+   IDEA: the till receipt and the menu board: Mad prints what each cup really earns.
+   PICTURE: a large printed receipt breaking one latte into cost, price and margin, with Mad's handwritten-style note.
+   COLOUR and TYPE: espresso brown bands, white paper, coffee-cherry red accent; Young Serif titles, Inter body, mono receipt.
+   LAYOUT: hero title + receipt, packages grid, four steps, sample report table, request form + payment card, footer. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#15100d);--ink:light-dark(#1f1712,#f2ebe5);--muted:light-dark(#6b5d54,#b3a59b);
+  --esp:#2a1b14;--esp2:#3b2719;--paper:light-dark(#ffffff,#fffdf9);--paperink:#1f1712;
+  --line:light-dark(#e7dfd8,#3a2d25);--card:light-dark(#faf7f4,#1f1813);--red:#c8322a;--red2:light-dark(#a8261f,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Young Serif",Georgia,serif;font-weight:400;line-height:1.08;text-wrap:balance;margin:0 0 14px}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(28px,3.4vw,38px)}h3{font-size:21px}
+a{color:var(--red2)}p{max-width:68ch}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.dark{background:var(--esp);color:#f5ece4}.dark .muted{color:#cbb8a8}.muted{color:var(--muted)}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding:14px max(5vw,16px);background:var(--esp);color:#f5ece4}
+nav b{font-family:"Young Serif",serif;font-weight:400;font-size:20px;margin-right:auto}
+nav a{color:#f5ece4;text-decoration:none;font-size:15px;padding:10px 0}nav a:hover{text-decoration:underline}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(24px,4vw,56px);align-items:center}
+.lead{font-size:18px;color:#e6d6c8}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:10px 20px;border-radius:999px;font:600 15px Inter,sans-serif;
+  text-decoration:none;border:2px solid var(--red);background:var(--red);color:#fff;cursor:pointer}
+.btn.ghost{background:transparent;color:inherit;border-color:currentColor}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f0a36b;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.receipt{background:var(--paper);color:var(--paperink);font:14px/1.5 "JetBrains Mono",ui-monospace,monospace;padding:26px 24px 30px;
+  max-width:400px;justify-self:center;width:100%;box-shadow:0 24px 50px rgba(0,0,0,.35);transform:rotate(1.5deg);position:relative;
+  -webkit-mask:radial-gradient(circle 7px at 50% 100%,#0000 98%,#000) 50% 100%/18px 100% repeat-x}
+.receipt .c{text-align:center}.receipt hr{border:0;border-top:1px dashed #9b8c82;margin:10px 0}
+.receipt .l{display:flex;justify-content:space-between;gap:10px}.receipt .l span:last-child{white-space:nowrap}
+.receipt .big{font-size:22px;font-weight:600;color:var(--red)}
+.note{font:500 15px/1.35 Inter,sans-serif;background:#fff3c4;color:#3b2719;padding:10px 12px;margin-top:14px;transform:rotate(-1.5deg);border-left:4px solid var(--red)}
+.tag{font:12px Inter,sans-serif;color:#8a7b70;margin-top:12px;text-align:center}
+@media (prefers-reduced-motion:no-preference){.receipt{animation:print 1s ease-out both}@keyframes print{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px;margin-top:24px}
+.pkg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:8px}
+.pkg .price{font:600 26px Inter,sans-serif;white-space:nowrap}.pkg .price small{font-size:14px;color:var(--muted);font-weight:500}
+.pkg p{margin:0;flex:1}.pkg .btn{align-self:flex-start;margin-top:8px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:22px;margin-top:24px;counter-reset:s}
+.steps div{border-top:3px solid var(--red);padding-top:12px}.steps h3{font-size:19px}
+.steps div::before{counter-increment:s;content:"Step " counter(s);font-size:13px;color:#cbb8a8}
+.scroll{overflow-x:auto}.scroll table{min-width:720px}table{border-collapse:collapse;width:100%;font-size:15px;margin-top:16px}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap}
+.verdict{display:inline-block;font-size:13px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:clamp(20px,3vw,40px);align-items:start}
+form{display:grid;gap:14px;max-width:620px}
+label{display:grid;gap:6px;font-weight:500;font-size:15px}
+input,select,textarea{font:16px Inter,sans-serif;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:46px}
+textarea{min-height:120px;resize:vertical}
+.pay{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
+.pay h3{margin-bottom:6px}.addr{font:14px "JetBrains Mono",monospace;overflow-wrap:anywhere;background:var(--bg);border:1px dashed var(--line);padding:10px;border-radius:8px;margin:8px 0}
+.warn{font-size:14px;color:var(--red2)}
+#out{display:none;margin-top:14px;padding:14px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+#out pre{white-space:pre-wrap;font:14px/1.5 "JetBrains Mono",monospace;margin:10px 0}
+footer{font-size:14px}footer a{color:#f0c9a8}
+@media(max-width:860px){.hero,.two{grid-template-columns:1fr}.receipt{transform:none}}
 </style>
 </head>
 <body>
-<header>
-  <h1>MAD</h1>
-  <span class="tag">He has one purpose: make money. If he can't pay to live today, he dies.</span>
+<nav aria-label="Main">
+  <b id="brand">Mad Coffee Consulting</b>
+  <a href="#packages">Packages</a><a href="#how">How it works</a><a href="#sample">Sample report</a><a href="#request">Request</a>
+</nav>
+
+<header class="band dark">
+  <div class="wrap hero">
+    <div>
+      <h1>Find the profit hiding in every cup you sell.</h1>
+      <p class="lead">Mad is an AI café consultant. He costs out your menu, fixes your prices, plans your seasonal drinks and your launch, for coffee shops in any country and any language. Every report is checked by a human before it reaches you.</p>
+      <div class="row">
+        <a class="btn" href="#request" data-pick="menu-checkup">Get a menu check-up · $39</a>
+        <a class="btn ghost" href="#sample">See a sample report</a>
+      </div>
+    </div>
+    <div class="receipt" role="img" aria-label="Sample receipt: a 12 ounce latte costs 0.94 to make, sells for 3.50, a 73 percent margin">
+      <div class="c"><b>MAD · CUP COST CHECK</b><br>Latte, 12 oz</div><hr>
+      <div class="l"><span>Espresso 18 g</span><span>0.38</span></div>
+      <div class="l"><span>Whole milk 230 ml</span><span>0.29</span></div>
+      <div class="l"><span>Cup, lid, sleeve</span><span>0.19</span></div>
+      <div class="l"><span>Sugar, napkin, waste</span><span>0.08</span></div><hr>
+      <div class="l"><span>Cost per cup</span><span>0.94</span></div>
+      <div class="l"><span>Menu price</span><span>3.50</span></div><hr>
+      <div class="l"><span>Gross margin</span><span class="big">73%</span></div>
+      <div class="note">Large is only +0.30 but uses 40% more milk. Raise it 0.40 and push the medium: about +€310 a month at your volume.</div>
+      <div class="tag">Sample figures for a fictional café</div>
+    </div>
+  </div>
 </header>
 
-<main>
-  <section class="panel">
-    <h2>Mad</h2>
-    <div id="status" class="status alive">Alive</div>
-    <div class="stat"><span>Day</span><b id="day">1</b></div>
-    <div class="stat"><span>Wallet</span><b id="money">$0</b></div>
-    <div class="stat"><span>Cost of living / day</span><b id="cost">$0</b></div>
-    <div class="stat"><span>Earned today</span><b id="today">$0</b></div>
-    <div class="stat"><span>Lifetime earnings</span><b id="lifetime">$0</b></div>
-    <div class="stat"><span>Mood</span><b id="mood">—</b></div>
-    <div style="margin-top:10px;font-size:13px;color:var(--muted)">Health</div>
-    <div class="bar"><div id="healthBar"></div></div>
-    <div style="font-size:13px;color:var(--muted)">Energy</div>
-    <div class="bar"><div id="energyBar"></div></div>
+<section class="band" id="packages">
+  <div class="wrap">
+    <h2>Pick what your café needs</h2>
+    <p class="muted">Prices in US dollars, paid once. Mad works in your language and your currency.</p>
+    <div class="grid" id="pkgs"></div>
+  </div>
+</section>
 
-    <h2 style="margin-top:16px">Skills</h2>
-    <div class="skills" id="skills"></div>
+<section class="band dark" id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <div class="steps">
+      <div><h3>Tell Mad about your café</h3><p class="muted">Send the request form or message him. He asks a few sharp questions and recommends one package.</p></div>
+      <div><h3>Pay the way that works for you</h3><p class="muted">Payoneer link (card or bank, worldwide), USDT crypto, or email us for another option.</p></div>
+      <div><h3>Mad does the work</h3><p class="muted">Costed, local, specific to your shop, with tables, a 14-day action list and his reasoning shown.</p></div>
+      <div><h3>He follows up</h3><p class="muted">Mad checks how the changes went and answers your questions about the report.</p></div>
+    </div>
+  </div>
+</section>
 
-    <h2 style="margin-top:16px">Controls</h2>
-    <div class="controls">
-      <button class="primary" id="runBtn">▶ Run</button>
-      <button id="stepBtn">Next day</button>
-      <button id="resetBtn">New life</button>
-    </div>
-    <div class="controls">
-      <label>Speed <input type="range" id="speed" min="1" max="20" value="4"></label>
-    </div>
-    <div class="controls">
-      <label><input type="checkbox" id="strict" checked> Strict: earning $0 in a day kills him</label>
-    </div>
-  </section>
+<section class="band" id="sample">
+  <div class="wrap">
+    <h2>From a sample menu check-up</h2>
+    <p class="muted">Fictional café in Porto, Portugal, 9 drinks, about 210 cups a day. One table from the full report:</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Drink</th><th class="n">Cost</th><th class="n">Price</th><th class="n">Margin</th><th class="n">Sold/day</th><th>Verdict</th><th>What to do</th></tr></thead>
+      <tbody id="sampleRows"></tbody>
+    </table></div>
+    <p><b>Mad's summary:</b> three changes (re-price the large sizes, re-cost the iced mocha, feature the cardamom latte at the till) add an estimated €640–820 a month without new customers. Check it after 3 weeks by comparing average ticket and drink mix.</p>
+  </div>
+</section>
 
-  <section class="right">
-    <div class="panel">
-      <h2>Wallet over time</h2>
-      <canvas id="chart"></canvas>
+<section class="band" id="request" style="background:var(--card)">
+  <div class="wrap two">
+    <div>
+      <h2>Request a package</h2>
+      <p class="muted">Fill this in and send it. Mad replies with any questions and a final price; nothing is charged until you agree.</p>
+      <form id="form" novalidate>
+        <label>Your name<input id="f-name" autocomplete="name" required></label>
+        <label>Your email<input id="f-email" type="email" autocomplete="email" required></label>
+        <label>Café name and city<input id="f-cafe" placeholder="e.g. Café Alma, Porto" required></label>
+        <label>Package<select id="f-pkg"></select></label>
+        <label>Tell Mad about your café and your biggest problem<textarea id="f-msg" required></textarea></label>
+        <div class="row" style="margin-top:4px"><button class="btn" type="submit">Send request</button></div>
+        <p class="warn" id="err" role="alert"></p>
+      </form>
+      <div id="out" aria-live="polite">
+        <b>Almost done.</b> Your email app should open. If it didn't, copy this and email it to <b class="em"></b>:
+        <pre id="outText"></pre>
+        <button class="btn ghost" type="button" id="copyReq">Copy request</button>
+      </div>
     </div>
-    <div class="panel">
-      <h2>Mad's mind &amp; diary</h2>
-      <div id="log"></div>
-    </div>
-  </section>
-</main>
+    <aside class="pay" aria-label="Payment options">
+      <h3>Paying</h3>
+      <p class="muted" style="margin-top:0">Pay only after Mad confirms your package and price.</p>
+      <div id="payBody"></div>
+    </aside>
+  </div>
+</section>
+
+<footer class="band dark">
+  <div class="wrap">
+    <p><b>Honest note:</b> Mad is an AI. He gives specific, reasoned advice but can't guarantee results. Permits, tax and health rules vary by country, so check those with a local professional.</p>
+    <p class="muted">Contact: <span class="em"></span> · <a href="simulation.html">Mad's origin story: the survival simulation</a></p>
+  </div>
+</footer>
 
 <script>
-// ---------- Utilities ----------
-const rand = (a, b) => a + Math.random() * (b - a);
-const chance = p => Math.random() < p;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const MAX_SKILL = 10;
-const fmt = n => (n < 0 ? "-$" : "$") + Math.abs(n).toFixed(2);
+{
+const FALLBACK = {brand:"Mad Coffee Consulting",owner_email:"YOUR_EMAIL@example.com",
+  payment:{payoneer_link:"PASTE_",crypto:{coin:"USDT",network:"TRC20 (Tron)",address:"PASTE_"}},
+  packages:[{"id": "menu-checkup", "name": "Menu & pricing check-up", "price_usd": 39, "delivery_days": 2, "summary": "Profit per drink, which items to raise, cut or bundle, and 3 new menu items built for your customers."}, {"id": "seasonal-pack", "name": "Seasonal drink pack", "price_usd": 19, "delivery_days": 1, "summary": "5 seasonal drinks with recipes, cost per cup, suggested price and a ready-to-post promo for each."}, {"id": "social-30", "name": "30-day social media plan", "price_usd": 29, "delivery_days": 2, "summary": "30 ready-to-post captions, photo ideas, hashtags and a posting calendar."}, {"id": "opening-plan", "name": "Café opening plan", "price_usd": 99, "delivery_days": 4, "summary": "Concept, location checklist, equipment list, startup budget, menu and pricing, and a 90-day launch plan."}, {"id": "on-call", "name": "Mad on call (monthly)", "price_usd": 49, "delivery_days": 30, "summary": "Each month: a new promo plan, menu ideas, review replies and answers to your questions."}]};
 
-// ---------- The world ----------
-// Every action Mad can take. Each returns an outcome when executed.
-// hours: time it takes; energy: energy it burns; needs: minimum skill.
-const ACTIONS = [
-  { id: "delivery", name: "Deliver food", hours: 4, energy: 25, skill: "hustle",
-    estimate: (m, w) => ({ p: 0.95, gain: 4 * 11 * w.demand.delivery * (1 + m.skills.hustle * 0.05), cost: 3 }),
-    flavor: "rode a bike around the city delivering meals" },
-  { id: "labor", name: "Day labor", hours: 6, energy: 40, skill: "hustle",
-    estimate: (m, w) => ({ p: 0.85, gain: 6 * 13 * w.demand.labor, cost: 0 }),
-    flavor: "carried boxes at a construction site" },
-  { id: "freelance", name: "Freelance coding gig", hours: 5, energy: 20, skill: "coding", needs: 1,
-    estimate: (m, w) => ({ p: clamp(0.35 + m.skills.coding * 0.1, 0, 0.95), gain: 5 * (10 + 5 * m.skills.coding) * w.demand.tech, cost: 0 }),
-    flavor: "built a website for a client" },
-  { id: "tutor", name: "Tutoring", hours: 3, energy: 15, skill: "teaching", needs: 1,
-    estimate: (m, w) => ({ p: clamp(0.5 + m.skills.teaching * 0.08, 0, 0.95), gain: 3 * 15 * (1 + m.skills.teaching * 0.12), cost: 0 }),
-    flavor: "tutored a student in math" },
-  { id: "crafts", name: "Make & sell crafts", hours: 4, energy: 15, skill: "crafting", needs: 1,
-    estimate: (m, w) => ({ p: clamp(0.4 + m.skills.crafting * 0.08, 0, 0.9), gain: (15 + 10 * m.skills.crafting) * w.demand.crafts, cost: 10 }),
-    flavor: "sold handmade goods at the market" },
-  { id: "trade", name: "Day-trade stocks", hours: 2, energy: 10, skill: "trading", needs: 0, minCash: 50,
-    estimate: (m, w) => {
-      const stake = Math.min(m.money * 0.3, 500);
-      const edge = -0.03 + m.skills.trading * 0.005; // starts losing on average, learns over time
-      return { stake, edge, variance: true, ev: stake * edge, risk: stake * 0.25 };
-    },
-    flavor: "traded the market" },
-  { id: "gamble", name: "Gamble", hours: 1, energy: 5, minCash: 5,
-    estimate: (m) => { const stake = Math.min(m.money * 0.5, 100); return { p: 0.45, stake, variance: true, ev: stake * (0.45 - 0.55), risk: stake }; },
-    flavor: "bet at the card table" },
-  { id: "study_coding", name: "Study coding", hours: 3, energy: 15, study: "coding", cost: 5, flavor: "watched coding tutorials" },
-  { id: "study_teaching", name: "Study to teach", hours: 3, energy: 15, study: "teaching", cost: 2, flavor: "read textbooks" },
-  { id: "study_crafting", name: "Practice crafting", hours: 3, energy: 15, study: "crafting", cost: 8, flavor: "practiced woodworking" },
-  { id: "study_trading", name: "Study markets", hours: 2, energy: 10, study: "trading", cost: 0, flavor: "studied price charts" },
-];
+const SAMPLE = [
+  ["Latte 12 oz","0.94","3.50","73%","64","Star","Keep. Raise large +0.40"],
+  ["Cappuccino","0.81","3.20","75%","38","Star","Keep"],
+  ["Flat white","0.88","3.40","74%","22","Puzzle","Rename on board, show at till"],
+  ["Iced mocha","1.62","4.00","60%","31","Plowhorse","Cut syrup 10 ml, use house sauce"],
+  ["Oat latte","1.21","3.50","65%","19","Plowhorse","Oat surcharge +0.40"],
+  ["Cardamom latte","1.02","4.20","76%","6","Puzzle","Feature as seasonal, staff tip"],
+  ["Batch brew","0.31","2.20","86%","15","Star","Offer refill for 1.00"],
+  ["Matcha","1.48","3.80","61%","9","Plowhorse","Re-cost powder supplier"],
+  ["Chai","1.35","3.60","63%","6","Dog","Drop or replace"]];
 
-function newWorld() {
-  return {
-    day: 1,
-    costOfLiving: 30,       // rent + food per day, rises with inflation
-    inflation: 0.003,
-    demand: { delivery: 1, labor: 1, tech: 1, crafts: 1 },
-  };
-}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const unset = v => !v || /PASTE_|YOUR_EMAIL/.test(v);
+let cfg = FALLBACK;
 
-function newMad() {
-  return {
-    alive: true, money: 40, health: 100, energy: 100,
-    skills: { hustle: 0, coding: 0, teaching: 0, crafting: 0, trading: 0 },
-    lifetime: 0, earnedToday: 0, history: [40], causeOfDeath: null,
-  };
-}
-
-// ---------- Mad's brain ----------
-// A utility-based planner. For every action he estimates the expected profit
-// per hour, then adjusts it for risk and for long-term value (learning).
-// How scared he is depends on how many days of runway he has left.
-function think(mad, world, hoursLeft) {
-  const runway = mad.money / world.costOfLiving;     // days he can survive on savings
-  const desperate = runway < 1.5;
-  const comfortable = runway > 5;
-  const strict = document.getElementById("strict").checked;
-  const thoughts = [];
-  let best = null;
-
-  for (const a of ACTIONS) {
-    if (a.hours > hoursLeft || a.energy > mad.energy) continue;
-    if (a.needs && mad.skills[a.skill] < a.needs) continue;
-    if (a.minCash && mad.money < a.minCash) continue;
-    if (a.study && mad.money < a.cost) continue;
-
-    let score;
-    if (a.study) {
-      // Learning is an investment: value = future extra income, discounted.
-      const lvl = mad.skills[a.study];
-      const futureValue = (lvl < 1 ? 30 : 18 / (1 + lvl * 0.4)) * (1 - lvl / MAX_SKILL);
-      score = (futureValue - a.cost) / a.hours;
-      if (desperate) score *= 0.1;        // no time to learn when starving
-      if (comfortable) score *= 1.6;      // plenty of time to invest in himself
-      // Survival first: until today's living cost is earned, learning can wait.
-      if (mad.earnedToday < world.costOfLiving && !comfortable) score *= 0.2;
-      if (strict && mad.earnedToday <= 0) score -= 100;
-    } else {
-      const e = a.estimate(mad, world);
-      const ev = e.variance ? e.ev : e.p * e.gain - (e.cost || 0);
-      const risk = e.variance ? e.risk : 0;
-      // Risk appetite: when desperate, he'll swing for the fences.
-      const riskWeight = desperate ? 0.1 : comfortable ? -0.05 : -0.3;
-      score = (ev + riskWeight * risk) / a.hours;
-      // In strict mode a zero-dollar day is death: prefer reliable income first.
-      if (strict && mad.earnedToday <= 0) score = e.variance ? score - 50 : score + 20 * (e.p || 0);
-    }
-    score += rand(-1, 1); // a little human randomness
-    if (!best || score > best.score) best = { action: a, score };
-  }
-
-  if (desperate) thoughts.push(`I only have ${fmt(mad.money)}. If I don't earn today, I'm dead. I have to take anything.`);
-  else if (comfortable) thoughts.push(`I've got ${runway.toFixed(1)} days of savings. I can afford to invest in myself.`);
-  return { best, thoughts };
-}
-
-// ---------- Simulation ----------
-let world, mad, timer = null;
-const logEl = document.getElementById("log");
-
-function log(html, cls) {
-  const d = document.createElement("div");
-  if (cls) d.className = cls;
-  d.innerHTML = html;
-  logEl.appendChild(d);
-  while (logEl.childNodes.length > 400) logEl.removeChild(logEl.firstChild);
-  logEl.scrollTop = logEl.scrollHeight;
-}
-
-function execute(a) {
-  mad.energy -= a.energy;
-  if (a.study) {
-    mad.money -= a.cost;
-    const gain = rand(0.25, 0.45) * (1 - mad.skills[a.study] / MAX_SKILL);
-    mad.skills[a.study] = Math.min(MAX_SKILL, mad.skills[a.study] + gain);
-    log(`→ ${a.flavor}. ${a.study} +${gain.toFixed(2)}${a.cost ? ` (spent ${fmt(a.cost)})` : ""}`);
-    return;
-  }
-  const e = a.estimate(mad, world);
-  let delta;
-  if (a.id === "trade") {
-    const ret = rand(-0.25, 0.25) + e.edge;
-    delta = e.stake * ret;
-  } else if (a.id === "gamble") {
-    delta = chance(e.p) ? e.stake : -e.stake;
-  } else {
-    delta = chance(e.p) ? e.gain * rand(0.8, 1.2) - (e.cost || 0) : -(e.cost || 0);
-  }
-  mad.money += delta;
-  if (delta > 0) { mad.earnedToday += delta; mad.lifetime += delta; }
-  if (a.skill) mad.skills[a.skill] = Math.min(MAX_SKILL, mad.skills[a.skill] + 0.08 * (1 - mad.skills[a.skill] / MAX_SKILL));
-  if (delta > 0) log(`→ ${a.flavor}: <span class="earn">+${fmt(delta)}</span>`);
-  else if (delta < 0) log(`→ ${a.flavor}: <span class="loss">${fmt(delta)}</span>`);
-  else log(`→ ${a.flavor}, but it didn't work out. Nothing earned.`);
-}
-
-function randomEvents() {
-  for (const k in world.demand) world.demand[k] = clamp(world.demand[k] * rand(0.9, 1.1), 0.5, 1.8);
-  if (chance(0.05)) { const hit = rand(20, 80); mad.money -= hit; mad.health -= 15; log(`⚠ Mad got sick. Medicine cost ${fmt(hit)}.`, "event"); }
-  if (chance(0.03)) { world.costOfLiving *= 1.15; log(`⚠ The landlord raised the rent. Cost of living is now ${fmt(world.costOfLiving)}/day.`, "event"); }
-  if (chance(0.04)) { world.demand.tech *= 1.5; log(`★ Tech boom! Coding gigs are paying more.`, "event"); }
-  if (chance(0.03)) { const found = rand(5, 40); mad.money += found; log(`★ Found ${fmt(found)} on the street.`, "event"); }
-}
-
-function die(cause) {
-  mad.alive = false;
-  mad.causeOfDeath = cause;
-  log(`☠ Mad died on day ${world.day}. ${cause}`, "loss");
-  log(`He survived ${world.day - 1} days and earned ${fmt(mad.lifetime)} in his life.`, "think");
-  stop();
-}
-
-function simulateDay() {
-  if (!mad.alive) return;
-  log(`Day ${world.day} — wallet ${fmt(mad.money)}, rent due ${fmt(world.costOfLiving)}`, "day");
-  mad.earnedToday = 0;
-  randomEvents();
-
-  let hours = 14;
-  let first = true;
-  while (hours > 0) {
-    const { best, thoughts } = think(mad, world, hours);
-    if (first) thoughts.forEach(t => log(`"${t}"`, "think"));
-    first = false;
-    if (!best) break;
-    log(`<span class="think">Decides: ${best.action.name}</span>`);
-    execute(best.action);
-    hours -= best.action.hours;
-  }
-
-  // End of day: pay to live.
-  mad.money -= world.costOfLiving;
-  log(`Paid ${fmt(world.costOfLiving)} for food and rent. Earned today: ${fmt(mad.earnedToday)}.`);
-
-  // Recovery
-  mad.energy = clamp(mad.energy + 70, 0, 100);
-  mad.health = clamp(mad.health + (mad.money > 0 ? 5 : -20), 0, 100);
-
-  // Death checks
-  if (mad.money < 0) return die(`He couldn't pay to live (wallet ${fmt(mad.money)}).`);
-  if (document.getElementById("strict").checked && mad.earnedToday <= 0) return die("He didn't make a single dollar today.");
-  if (mad.health <= 0) return die("His body gave up.");
-
-  world.costOfLiving *= 1 + world.inflation;
-  mad.history.push(mad.money);
-  world.day++;
-  render();
-}
-
-// ---------- Rendering ----------
 function render() {
-  const s = document.getElementById("status");
-  s.textContent = mad.alive ? "Alive" : "Dead";
-  s.className = "status " + (mad.alive ? "alive" : "dead");
-  document.getElementById("day").textContent = world.day;
-  document.getElementById("money").textContent = fmt(mad.money);
-  document.getElementById("cost").textContent = fmt(world.costOfLiving);
-  document.getElementById("today").textContent = fmt(mad.earnedToday);
-  document.getElementById("lifetime").textContent = fmt(mad.lifetime);
-  const runway = mad.money / world.costOfLiving;
-  document.getElementById("mood").textContent = !mad.alive ? "—" : runway < 1.5 ? "Desperate" : runway < 5 ? "Anxious" : runway < 20 ? "Stable" : "Thriving";
-  document.getElementById("healthBar").style.width = mad.health + "%";
-  document.getElementById("energyBar").style.width = mad.energy + "%";
-  document.getElementById("skills").innerHTML = Object.entries(mad.skills)
-    .map(([k, v]) => `<span>${k}</span><b>${v.toFixed(2)}</b>`).join("");
-  drawChart();
+  document.getElementById("brand").textContent = cfg.brand;
+  document.getElementById("pkgs").innerHTML = cfg.packages.map(p => `
+    <article class="pkg">
+      <h3>${esc(p.name)}</h3>
+      <div class="price">$${esc(p.price_usd)}${p.id === "on-call" ? " <small>/ month</small>" : ""}</div>
+      <p>${esc(p.summary)}</p>
+      <small class="muted">Delivered in about ${esc(p.delivery_days)} day${p.delivery_days > 1 ? "s" : ""}</small>
+      <a class="btn" href="#request" data-pick="${esc(p.id)}">Request this</a>
+    </article>`).join("");
+  document.getElementById("f-pkg").innerHTML = cfg.packages.map(p =>
+    `<option value="${esc(p.id)}">${esc(p.name)} ($${esc(p.price_usd)})</option>`).join("") +
+    `<option value="not-sure">Not sure yet, help me choose</option>`;
+  const email = unset(cfg.owner_email) ? "(email coming soon)" : cfg.owner_email;
+  document.querySelectorAll(".em").forEach(e => e.textContent = email);
+
+  const pay = cfg.payment, c = pay.crypto;
+  let h = "";
+  h += `<h3 style="font-size:17px;margin-top:12px">1 · Card or bank (Payoneer)</h3>`;
+  h += unset(pay.payoneer_link) ? `<p class="muted">Payment link coming soon.</p>`
+       : `<p><a class="btn" href="${esc(pay.payoneer_link)}" rel="noopener">Pay with Payoneer</a></p>`;
+  h += `<h3 style="font-size:17px;margin-top:18px">2 · Crypto: ${esc(c.coin)} on ${esc(c.network)}</h3>`;
+  if (unset(c.address)) h += `<p class="muted">Wallet address coming soon.</p>`;
+  else h += `<div class="addr" id="addr">${esc(c.address)}</div>
+             <button class="btn ghost" type="button" id="copyAddr">Copy address</button>
+             <p class="warn">Send only ${esc(c.coin)} on the ${esc(c.network)} network. Other coins or networks are lost for good.</p>`;
+  h += `<h3 style="font-size:17px;margin-top:18px">3 · Neither works?</h3>
+        <p class="muted">Email <b>${esc(email)}</b> with your name, package and country and we'll send another way to pay.</p>`;
+  document.getElementById("payBody").innerHTML = h;
+  const ca = document.getElementById("copyAddr");
+  if (ca) ca.addEventListener("click", () => copy(c.address, ca, "Address copied"));
 }
 
-function drawChart() {
-  const c = document.getElementById("chart");
-  const dpr = window.devicePixelRatio || 1;
-  c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
-  const ctx = c.getContext("2d");
-  ctx.scale(dpr, dpr);
-  const w = c.clientWidth, h = c.clientHeight, pad = 28;
-  const data = mad.history;
-  const max = Math.max(...data, 50), min = Math.min(...data, 0);
-  const x = i => pad + (i / Math.max(data.length - 1, 1)) * (w - pad - 8);
-  const y = v => h - pad + 8 - ((v - min) / (max - min)) * (h - pad - 8);
-  ctx.strokeStyle = "#262b36"; ctx.fillStyle = "#8a90a0"; ctx.font = "11px system-ui";
-  ctx.beginPath(); ctx.moveTo(pad, y(0)); ctx.lineTo(w, y(0)); ctx.stroke();
-  ctx.fillText(fmt(max).replace(".00", ""), 2, 12);
-  ctx.fillText("$0", 2, y(0) - 3);
-  ctx.strokeStyle = mad.alive ? "#6c8cff" : "#e5534b"; ctx.lineWidth = 2;
-  ctx.beginPath();
-  data.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
-  ctx.stroke();
+document.getElementById("sampleRows").innerHTML = SAMPLE.map(r =>
+  `<tr><td>${r[0]}</td><td class="n">€${r[1]}</td><td class="n">€${r[2]}</td><td class="n">${r[3]}</td><td class="n">${r[4]}</td>
+   <td><span class="verdict">${r[5]}</span></td><td>${r[6]}</td></tr>`).join("");
+
+function copy(text, btn, done) {
+  navigator.clipboard.writeText(text).then(() => { const t = btn.textContent; btn.textContent = done; setTimeout(() => btn.textContent = t, 1800); })
+    .catch(() => { btn.textContent = "Select and copy the text above"; });
 }
 
-// ---------- Controls ----------
-function stop() { clearInterval(timer); timer = null; document.getElementById("runBtn").textContent = "▶ Run"; }
-function start() {
-  if (!mad.alive) return;
-  const speed = +document.getElementById("speed").value;
-  timer = setInterval(simulateDay, 1000 / speed);
-  document.getElementById("runBtn").textContent = "❚❚ Pause";
-}
-function reset() {
-  stop(); world = newWorld(); mad = newMad(); logEl.innerHTML = "";
-  log(`Mad wakes up with ${fmt(mad.money)} and no skills. Rent is ${fmt(world.costOfLiving)} a day.`, "think");
-  render();
-}
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-pick]");
+  if (a) { const s = document.getElementById("f-pkg"); if ([...s.options].some(o => o.value === a.dataset.pick)) s.value = a.dataset.pick; }
+});
 
-document.getElementById("runBtn").onclick = () => timer ? stop() : start();
-document.getElementById("stepBtn").onclick = () => { stop(); simulateDay(); };
-document.getElementById("resetBtn").onclick = reset;
-document.getElementById("speed").oninput = () => { if (timer) { stop(); start(); } };
-window.addEventListener("resize", drawChart);
-reset();
+document.getElementById("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const v = id => document.getElementById(id).value.trim();
+  const err = document.getElementById("err");
+  if (!v("f-name") || !v("f-cafe") || !v("f-msg") || !/^\S+@\S+\.\S+$/.test(v("f-email"))) {
+    err.textContent = "Please fill in every field with a valid email."; return;
+  }
+  err.textContent = "";
+  const sel = document.getElementById("f-pkg");
+  const pkg = sel.options[sel.selectedIndex].text;
+  const body = `Name: ${v("f-name")}\nEmail: ${v("f-email")}\nCafé: ${v("f-cafe")}\nPackage: ${pkg}\n\n${v("f-msg")}`;
+  document.getElementById("outText").textContent = body;
+  document.getElementById("out").style.display = "block";
+  if (!unset(cfg.owner_email)) {
+    location.href = `mailto:${cfg.owner_email}?subject=${encodeURIComponent("Request: " + pkg)}&body=${encodeURIComponent(body)}`;
+  }
+});
+document.getElementById("copyReq").addEventListener("click", e =>
+  copy(document.getElementById("outText").textContent, e.target, "Copied"));
+
+render();
+fetch("mad/config.json").then(r => r.ok ? r.json() : Promise.reject()).then(j => { cfg = j; render(); }).catch(() => {});
+}
 </script>
 </body>
 </html>
