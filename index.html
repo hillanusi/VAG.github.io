@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAD — Survive or Die</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ee; --muted: #8a90a0;
+    --good: #3fb67a; --bad: #e5534b; --warn: #d4a72c; --accent: #6c8cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 20px 24px 8px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: 1px; }
+  .tag { color: var(--muted); font-size: 14px; }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px 24px 24px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .panel h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 600; }
+  .status { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .alive { color: var(--good); } .dead { color: var(--bad); }
+  .stat { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .stat:last-child { border-bottom: 0; }
+  .stat b { font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin: 2px 0 10px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); transition: width .2s; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button { background: #222734; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; cursor: pointer; font-size: 14px; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .right { display: grid; gap: 16px; grid-template-rows: auto 1fr; min-width: 0; }
+  canvas { width: 100%; height: 180px; display: block; }
+  #log { height: 460px; overflow-y: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; }
+  .day { color: var(--accent); font-weight: 700; margin-top: 10px; }
+  .think { color: var(--muted); font-style: italic; }
+  .earn { color: var(--good); } .loss { color: var(--bad); } .event { color: var(--warn); }
+  .skills { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MAD</h1>
+  <span class="tag">He has one purpose: make money. If he can't pay to live today, he dies.</span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Mad</h2>
+    <div id="status" class="status alive">Alive</div>
+    <div class="stat"><span>Day</span><b id="day">1</b></div>
+    <div class="stat"><span>Wallet</span><b id="money">$0</b></div>
+    <div class="stat"><span>Cost of living / day</span><b id="cost">$0</b></div>
+    <div class="stat"><span>Earned today</span><b id="today">$0</b></div>
+    <div class="stat"><span>Lifetime earnings</span><b id="lifetime">$0</b></div>
+    <div class="stat"><span>Mood</span><b id="mood">—</b></div>
+    <div style="margin-top:10px;font-size:13px;color:var(--muted)">Health</div>
+    <div class="bar"><div id="healthBar"></div></div>
+    <div style="font-size:13px;color:var(--muted)">Energy</div>
+    <div class="bar"><div id="energyBar"></div></div>
+
+    <h2 style="margin-top:16px">Skills</h2>
+    <div class="skills" id="skills"></div>
+
+    <h2 style="margin-top:16px">Controls</h2>
+    <div class="controls">
+      <button class="primary" id="runBtn">▶ Run</button>
+      <button id="stepBtn">Next day</button>
+      <button id="resetBtn">New life</button>
+    </div>
+    <div class="controls">
+      <label>Speed <input type="range" id="speed" min="1" max="20" value="4"></label>
+    </div>
+    <div class="controls">
+      <label><input type="checkbox" id="strict" checked> Strict: earning $0 in a day kills him</label>
+    </div>
+  </section>
+
+  <section class="right">
+    <div class="panel">
+      <h2>Wallet over time</h2>
+      <canvas id="chart"></canvas>
+    </div>
+    <div class="panel">
+      <h2>Mad's mind &amp; diary</h2>
+      <div id="log"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------- Utilities ----------
+const rand = (a, b) => a + Math.random() * (b - a);
+const chance = p => Math.random() < p;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const MAX_SKILL = 10;
+const fmt = n => (n < 0 ? "-$" : "$") + Math.abs(n).toFixed(2);
+
+// ---------- The world ----------
+// Every action Mad can take. Each returns an outcome when executed.
+// hours: time it takes; energy: energy it burns; needs: minimum skill.
+const ACTIONS = [
+  { id: "delivery", name: "Deliver food", hours: 4, energy: 25, skill: "hustle",
+    estimate: (m, w) => ({ p: 0.95, gain: 4 * 11 * w.demand.delivery * (1 + m.skills.hustle * 0.05), cost: 3 }),
+    flavor: "rode a bike around the city delivering meals" },
+  { id: "labor", name: "Day labor", hours: 6, energy: 40, skill: "hustle",
+    estimate: (m, w) => ({ p: 0.85, gain: 6 * 13 * w.demand.labor, cost: 0 }),
+    flavor: "carried boxes at a construction site" },
+  { id: "freelance", name: "Freelance coding gig", hours: 5, energy: 20, skill: "coding", needs: 1,
+    estimate: (m, w) => ({ p: clamp(0.35 + m.skills.coding * 0.1, 0, 0.95), gain: 5 * (10 + 5 * m.skills.coding) * w.demand.tech, cost: 0 }),
+    flavor: "built a website for a client" },
+  { id: "tutor", name: "Tutoring", hours: 3, energy: 15, skill: "teaching", needs: 1,
+    estimate: (m, w) => ({ p: clamp(0.5 + m.skills.teaching * 0.08, 0, 0.95), gain: 3 * 15 * (1 + m.skills.teaching * 0.12), cost: 0 }),
+    flavor: "tutored a student in math" },
+  { id: "crafts", name: "Make & sell crafts", hours: 4, energy: 15, skill: "crafting", needs: 1,
+    estimate: (m, w) => ({ p: clamp(0.4 + m.skills.crafting * 0.08, 0, 0.9), gain: (15 + 10 * m.skills.crafting) * w.demand.crafts, cost: 10 }),
+    flavor: "sold handmade goods at the market" },
+  { id: "trade", name: "Day-trade stocks", hours: 2, energy: 10, skill: "trading", needs: 0, minCash: 50,
+    estimate: (m, w) => {
+      const stake = Math.min(m.money * 0.3, 500);
+      const edge = -0.03 + m.skills.trading * 0.005; // starts losing on average, learns over time
+      return { stake, edge, variance: true, ev: stake * edge, risk: stake * 0.25 };
+    },
+    flavor: "traded the market" },
+  { id: "gamble", name: "Gamble", hours: 1, energy: 5, minCash: 5,
+    estimate: (m) => { const stake = Math.min(m.money * 0.5, 100); return { p: 0.45, stake, variance: true, ev: stake * (0.45 - 0.55), risk: stake }; },
+    flavor: "bet at the card table" },
+  { id: "study_coding", name: "Study coding", hours: 3, energy: 15, study: "coding", cost: 5, flavor: "watched coding tutorials" },
+  { id: "study_teaching", name: "Study to teach", hours: 3, energy: 15, study: "teaching", cost: 2, flavor: "read textbooks" },
+  { id: "study_crafting", name: "Practice crafting", hours: 3, energy: 15, study: "crafting", cost: 8, flavor: "practiced woodworking" },
+  { id: "study_trading", name: "Study markets", hours: 2, energy: 10, study: "trading", cost: 0, flavor: "studied price charts" },
+];
+
+function newWorld() {
+  return {
+    day: 1,
+    costOfLiving: 30,       // rent + food per day, rises with inflation
+    inflation: 0.003,
+    demand: { delivery: 1, labor: 1, tech: 1, crafts: 1 },
+  };
+}
+
+function newMad() {
+  return {
+    alive: true, money: 40, health: 100, energy: 100,
+    skills: { hustle: 0, coding: 0, teaching: 0, crafting: 0, trading: 0 },
+    lifetime: 0, earnedToday: 0, history: [40], causeOfDeath: null,
+  };
+}
+
+// ---------- Mad's brain ----------
+// A utility-based planner. For every action he estimates the expected profit
+// per hour, then adjusts it for risk and for long-term value (learning).
+// How scared he is depends on how many days of runway he has left.
+function think(mad, world, hoursLeft) {
+  const runway = mad.money / world.costOfLiving;     // days he can survive on savings
+  const desperate = runway < 1.5;
+  const comfortable = runway > 5;
+  const strict = document.getElementById("strict").checked;
+  const thoughts = [];
+  let best = null;
+
+  for (const a of ACTIONS) {
+    if (a.hours > hoursLeft || a.energy > mad.energy) continue;
+    if (a.needs && mad.skills[a.skill] < a.needs) continue;
+    if (a.minCash && mad.money < a.minCash) continue;
+    if (a.study && mad.money < a.cost) continue;
+
+    let score;
+    if (a.study) {
+      // Learning is an investment: value = future extra income, discounted.
+      const lvl = mad.skills[a.study];
+      const futureValue = (lvl < 1 ? 30 : 18 / (1 + lvl * 0.4)) * (1 - lvl / MAX_SKILL);
+      score = (futureValue - a.cost) / a.hours;
+      if (desperate) score *= 0.1;        // no time to learn when starving
+      if (comfortable) score *= 1.6;      // plenty of time to invest in himself
+      // Survival first: until today's living cost is earned, learning can wait.
+      if (mad.earnedToday < world.costOfLiving && !comfortable) score *= 0.2;
+      if (strict && mad.earnedToday <= 0) score -= 100;
+    } else {
+      const e = a.estimate(mad, world);
+      const ev = e.variance ? e.ev : e.p * e.gain - (e.cost || 0);
+      const risk = e.variance ? e.risk : 0;
+      // Risk appetite: when desperate, he'll swing for the fences.
+      const riskWeight = desperate ? 0.1 : comfortable ? -0.05 : -0.3;
+      score = (ev + riskWeight * risk) / a.hours;
+      // In strict mode a zero-dollar day is death: prefer reliable income first.
+      if (strict && mad.earnedToday <= 0) score = e.variance ? score - 50 : score + 20 * (e.p || 0);
+    }
+    score += rand(-1, 1); // a little human randomness
+    if (!best || score > best.score) best = { action: a, score };
+  }
+
+  if (desperate) thoughts.push(`I only have ${fmt(mad.money)}. If I don't earn today, I'm dead. I have to take anything.`);
+  else if (comfortable) thoughts.push(`I've got ${runway.toFixed(1)} days of savings. I can afford to invest in myself.`);
+  return { best, thoughts };
+}
+
+// ---------- Simulation ----------
+let world, mad, timer = null;
+const logEl = document.getElementById("log");
+
+function log(html, cls) {
+  const d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.innerHTML = html;
+  logEl.appendChild(d);
+  while (logEl.childNodes.length > 400) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function execute(a) {
+  mad.energy -= a.energy;
+  if (a.study) {
+    mad.money -= a.cost;
+    const gain = rand(0.25, 0.45) * (1 - mad.skills[a.study] / MAX_SKILL);
+    mad.skills[a.study] = Math.min(MAX_SKILL, mad.skills[a.study] + gain);
+    log(`→ ${a.flavor}. ${a.study} +${gain.toFixed(2)}${a.cost ? ` (spent ${fmt(a.cost)})` : ""}`);
+    return;
+  }
+  const e = a.estimate(mad, world);
+  let delta;
+  if (a.id === "trade") {
+    const ret = rand(-0.25, 0.25) + e.edge;
+    delta = e.stake * ret;
+  } else if (a.id === "gamble") {
+    delta = chance(e.p) ? e.stake : -e.stake;
+  } else {
+    delta = chance(e.p) ? e.gain * rand(0.8, 1.2) - (e.cost || 0) : -(e.cost || 0);
+  }
+  mad.money += delta;
+  if (delta > 0) { mad.earnedToday += delta; mad.lifetime += delta; }
+  if (a.skill) mad.skills[a.skill] = Math.min(MAX_SKILL, mad.skills[a.skill] + 0.08 * (1 - mad.skills[a.skill] / MAX_SKILL));
+  if (delta > 0) log(`→ ${a.flavor}: <span class="earn">+${fmt(delta)}</span>`);
+  else if (delta < 0) log(`→ ${a.flavor}: <span class="loss">${fmt(delta)}</span>`);
+  else log(`→ ${a.flavor}, but it didn't work out. Nothing earned.`);
+}
+
+function randomEvents() {
+  for (const k in world.demand) world.demand[k] = clamp(world.demand[k] * rand(0.9, 1.1), 0.5, 1.8);
+  if (chance(0.05)) { const hit = rand(20, 80); mad.money -= hit; mad.health -= 15; log(`⚠ Mad got sick. Medicine cost ${fmt(hit)}.`, "event"); }
+  if (chance(0.03)) { world.costOfLiving *= 1.15; log(`⚠ The landlord raised the rent. Cost of living is now ${fmt(world.costOfLiving)}/day.`, "event"); }
+  if (chance(0.04)) { world.demand.tech *= 1.5; log(`★ Tech boom! Coding gigs are paying more.`, "event"); }
+  if (chance(0.03)) { const found = rand(5, 40); mad.money += found; log(`★ Found ${fmt(found)} on the street.`, "event"); }
+}
+
+function die(cause) {
+  mad.alive = false;
+  mad.causeOfDeath = cause;
+  log(`☠ Mad died on day ${world.day}. ${cause}`, "loss");
+  log(`He survived ${world.day - 1} days and earned ${fmt(mad.lifetime)} in his life.`, "think");
+  stop();
+}
+
+function simulateDay() {
+  if (!mad.alive) return;
+  log(`Day ${world.day} — wallet ${fmt(mad.money)}, rent due ${fmt(world.costOfLiving)}`, "day");
+  mad.earnedToday = 0;
+  randomEvents();
+
+  let hours = 14;
+  let first = true;
+  while (hours > 0) {
+    const { best, thoughts } = think(mad, world, hours);
+    if (first) thoughts.forEach(t => log(`"${t}"`, "think"));
+    first = false;
+    if (!best) break;
+    log(`<span class="think">Decides: ${best.action.name}</span>`);
+    execute(best.action);
+    hours -= best.action.hours;
+  }
+
+  // End of day: pay to live.
+  mad.money -= world.costOfLiving;
+  log(`Paid ${fmt(world.costOfLiving)} for food and rent. Earned today: ${fmt(mad.earnedToday)}.`);
+
+  // Recovery
+  mad.energy = clamp(mad.energy + 70, 0, 100);
+  mad.health = clamp(mad.health + (mad.money > 0 ? 5 : -20), 0, 100);
+
+  // Death checks
+  if (mad.money < 0) return die(`He couldn't pay to live (wallet ${fmt(mad.money)}).`);
+  if (document.getElementById("strict").checked && mad.earnedToday <= 0) return die("He didn't make a single dollar today.");
+  if (mad.health <= 0) return die("His body gave up.");
+
+  world.costOfLiving *= 1 + world.inflation;
+  mad.history.push(mad.money);
+  world.day++;
+  render();
+}
+
+// ---------- Rendering ----------
+function render() {
+  const s = document.getElementById("status");
+  s.textContent = mad.alive ? "Alive" : "Dead";
+  s.className = "status " + (mad.alive ? "alive" : "dead");
+  document.getElementById("day").textContent = world.day;
+  document.getElementById("money").textContent = fmt(mad.money);
+  document.getElementById("cost").textContent = fmt(world.costOfLiving);
+  document.getElementById("today").textContent = fmt(mad.earnedToday);
+  document.getElementById("lifetime").textContent = fmt(mad.lifetime);
+  const runway = mad.money / world.costOfLiving;
+  document.getElementById("mood").textContent = !mad.alive ? "—" : runway < 1.5 ? "Desperate" : runway < 5 ? "Anxious" : runway < 20 ? "Stable" : "Thriving";
+  document.getElementById("healthBar").style.width = mad.health + "%";
+  document.getElementById("energyBar").style.width = mad.energy + "%";
+  document.getElementById("skills").innerHTML = Object.entries(mad.skills)
+    .map(([k, v]) => `<span>${k}</span><b>${v.toFixed(2)}</b>`).join("");
+  drawChart();
+}
+
+function drawChart() {
+  const c = document.getElementById("chart");
+  const dpr = window.devicePixelRatio || 1;
+  c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
+  const ctx = c.getContext("2d");
+  ctx.scale(dpr, dpr);
+  const w = c.clientWidth, h = c.clientHeight, pad = 28;
+  const data = mad.history;
+  const max = Math.max(...data, 50), min = Math.min(...data, 0);
+  const x = i => pad + (i / Math.max(data.length - 1, 1)) * (w - pad - 8);
+  const y = v => h - pad + 8 - ((v - min) / (max - min)) * (h - pad - 8);
+  ctx.strokeStyle = "#262b36"; ctx.fillStyle = "#8a90a0"; ctx.font = "11px system-ui";
+  ctx.beginPath(); ctx.moveTo(pad, y(0)); ctx.lineTo(w, y(0)); ctx.stroke();
+  ctx.fillText(fmt(max).replace(".00", ""), 2, 12);
+  ctx.fillText("$0", 2, y(0) - 3);
+  ctx.strokeStyle = mad.alive ? "#6c8cff" : "#e5534b"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  data.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+  ctx.stroke();
+}
+
+// ---------- Controls ----------
+function stop() { clearInterval(timer); timer = null; document.getElementById("runBtn").textContent = "▶ Run"; }
+function start() {
+  if (!mad.alive) return;
+  const speed = +document.getElementById("speed").value;
+  timer = setInterval(simulateDay, 1000 / speed);
+  document.getElementById("runBtn").textContent = "❚❚ Pause";
+}
+function reset() {
+  stop(); world = newWorld(); mad = newMad(); logEl.innerHTML = "";
+  log(`Mad wakes up with ${fmt(mad.money)} and no skills. Rent is ${fmt(world.costOfLiving)} a day.`, "think");
+  render();
+}
+
+document.getElementById("runBtn").onclick = () => timer ? stop() : start();
+document.getElementById("stepBtn").onclick = () => { stop(); simulateDay(); };
+document.getElementById("resetBtn").onclick = reset;
+document.getElementById("speed").oninput = () => { if (timer) { stop(); start(); } };
+window.addEventListener("resize", drawChart);
+reset();
+</script>
+</body>
+</html>
