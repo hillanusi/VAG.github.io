@@ -32,7 +32,8 @@ def step(s: dict, bars: list[dict], now: int | None = None) -> list[str]:
     def reached(bar, lvl, favorable=True):
         return hit_up(bar, lvl) if long == favorable else hit_dn(bar, lvl)
 
-    for b in bars:
+    closed_bars = bars[:-1]          # the last candle is still forming: score it once it has closed
+    for b in closed_bars:
         if b["t"] <= s["last_checked"]:
             continue
         if s["status"] == "pending":
@@ -71,8 +72,8 @@ def step(s: dict, bars: list[dict], now: int | None = None) -> list[str]:
                 events.append(f"🟰 #{s['id']} {s['symbol']}: back to entry after TP1, closed (+{r}R)")
                 break
 
-    if bars:
-        s["last_checked"] = max(s["last_checked"], bars[-1]["t"])
+    if closed_bars:
+        s["last_checked"] = max(s["last_checked"], closed_bars[-1]["t"])
     age = now - s["created_at"]
     day = s.get("mode") == "day"
     if s["status"] == "closed":

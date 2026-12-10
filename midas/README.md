@@ -1,7 +1,8 @@
 # 👑 Midas: AI crypto & forex analyst and signal bot on Telegram
 
 Midas researches crypto and forex, gives you trade setups to copy, watches the market and tracks your portfolio.
-It **never places trades and never touches your money**: you copy the trade into your exchange or broker yourself.
+By default it **never places trades**: you copy the trade into your exchange or broker yourself. The optional
+auto-trader runs on a paper (pretend) account, and only trades on Binance if you connect API keys and turn on `/live`.
 
 ## What it does
 - **Trade signals**: `/signal btc`, `/signal eurusd`, `/signal gold`. Midas reads the chart on 1D/4H/1H
@@ -74,6 +75,12 @@ market.py     CoinGecko + Fear & Greed
 portfolio.py  Valuation and P/L
 alerts.py     Alert checker
 storage.py    SQLite database
+autotrade.py  Auto-trader: paper account + risk engine
+binance_live.py  Binance USDⓈ-M Futures execution (demo or real)
+derivatives.py   Funding, open interest, long/short ratio
+whales.py     Big trades on exchanges and DEX pools
+wallets.py    Read-only BTC/ETH/SOL wallet lookup
+chart_image.py   Chart pictures with trade levels
 ```
 
 ## Every signal now comes with
@@ -106,11 +113,10 @@ Midas finds charts for almost any coin: Binance, then KuCoin, Gate, MEXC, Bybit,
 
 ## Hosting
 Any always-on machine works: a cheap VPS, Railway, Render or Fly.io. Run `python bot.py` as a background service.
+In this repo the bot lives in the `midas/` folder, so on Railway set the service's **Root Directory** to `midas`.
 
 ## Ideas for v2
-- Discord version (same `midas/` core, new front end)
-- Whale alerts (Whale Alert API) and on-chain data (Etherscan, Solscan)
-- Charts as images in Telegram
-- Read-only wallet tracking: paste a public address, auto-fill the portfolio
+- Discord version (same core, new front end)
+- Auto-fill the portfolio from saved wallets
 
 > Midas gives analysis, not financial advice. Crypto is volatile, so only risk what you can afford to lose.

@@ -34,6 +34,9 @@ async def check(bot) -> None:
                 storage.reset_move_ref(a["id"], price)  # keeps watching from the new price
         if msg:
             try:
-                await bot.send_message(a["chat_id"], msg, parse_mode="Markdown")
+                try:
+                    await bot.send_message(a["chat_id"], msg, parse_mode="Markdown")
+                except Exception:
+                    await bot.send_message(a["chat_id"], msg)
             except Exception as e:  # user blocked bot, etc.
                 log.warning("could not send alert %s: %s", a["id"], e)

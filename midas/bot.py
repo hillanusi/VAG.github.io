@@ -95,6 +95,14 @@ async def reply(update: Update, text: str):
             await update.effective_message.reply_text(chunk, disable_web_page_preview=True)
 
 
+async def send(bot, chat_id: int, text: str):
+    """Background message: Markdown, plain text if Telegram rejects the formatting."""
+    try:
+        await bot.send_message(chat_id, text, parse_mode="Markdown", disable_web_page_preview=True)
+    except Exception:
+        await bot.send_message(chat_id, text, disable_web_page_preview=True)
+
+
 async def typing(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await ctx.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
 
@@ -255,7 +263,7 @@ async def brief_job(ctx: ContextTypes.DEFAULT_TYPE):
     for chat_id in storage.briefs_at(hour):
         try:
             text = await brain.daily_brief(chat_id)  # in private chats chat_id == user_id
-            await ctx.bot.send_message(chat_id, text)
+            await send(ctx.bot, chat_id, text)
         except Exception as e:
             log.warning("brief failed for %s: %s", chat_id, e)
 
@@ -567,18 +575,12 @@ async def auto_cycle(bot, acc: dict, verbose: bool = False):
     if sid and sig and autotrade.is_live(autotrade.get_account(chat)):
         text = (f"🔌 *Auto-trader: Binance {binance_live.env_label()}* (risk ${size['risk_usd']:.2f}, "
                 f"size ≈ ${size['notional']:,.2f}, {size['leverage']:g}x)\n{status}\n\n" + signals.render(sig, sid))
-        try:
-            await bot.send_message(chat, text, parse_mode="Markdown")
-        except Exception:
-            await bot.send_message(chat, text)
+        await send(bot, chat, text)
     elif sid and sig:
         text = (f"🤖 *Auto-trader opened a PAPER trade* (risk ${size['risk_usd']:.2f}, "
                 f"size {size['qty']:.6g} ≈ ${size['notional']:,.2f}, {size['leverage']:g}x)\n\n"
                 + signals.render(sig, sid))
-        try:
-            await bot.send_message(chat, text, parse_mode="Markdown")
-        except Exception:
-            await bot.send_message(chat, text)
+        await send(bot, chat, text)
         try:
             png = await chart_image.for_signal(sig)
             if png:
@@ -723,7 +725,7 @@ async def whale_job(ctx: ContextTypes.DEFAULT_TYPE):
             who = f" `{t['wallet'][:6]}…{t['wallet'][-4:]}`" if t.get("wallet") else ""
             lines.append(f"{'🟢 BUY' if t['side'] == 'buy' else '🔴 SELL'} ${t['usd']:,.0f}{who}")
         try:
-            await ctx.bot.send_message(w["chat_id"], "\n".join(lines), parse_mode="Markdown")
+            await send(ctx.bot, w["chat_id"], "\n".join(lines))
         except Exception as e:
             log.warning("whale notify failed: %s", e)
 
@@ -753,11 +755,7 @@ async def weekly_job(ctx: ContextTypes.DEFAULT_TYPE):
         return
     for chat_id in storage.weekly_chats():
         try:
-            text = await build_weekly(chat_id)
-            try:
-                await ctx.bot.send_message(chat_id, text, parse_mode="Markdown")
-            except Exception:
-                await ctx.bot.send_message(chat_id, text)
+            await send(ctx.bot, chat_id, await build_weekly(chat_id))
         except Exception as e:
             log.warning("weekly failed for %s: %s", chat_id, e)
 
@@ -804,8 +802,8 @@ def main():
     jq.run_repeating(tracker_job, interval=int(os.getenv("TRACKER_INTERVAL", "300")), first=30)
     jq.run_repeating(whale_job, interval=int(os.getenv("WHALE_INTERVAL", "120")), first=45)
     jq.run_repeating(weekly_job, interval=3600, first=next_hour)
-    jq.run_repeating(autotrade_job, interval=900, first=120)
-    jq.run_repeating(live_job, interval=int(os.getenv("LIVE_WATCH_SECONDS", "20")), first=15)   # checks every 15 min, trades every few hours
+    jq.run_repeating(autotrade_job, interval=900, first=120)    # checks every 15 min, trades every few hours
+    jq.run_repeating(live_job, interval=int(os.getenv("LIVE_WATCH_SECONDS", "20")), first=15)   # watches live orders/positions
 
     log.info("Midas is running 👑")
     app.run_polling()

@@ -10,6 +10,7 @@ Safety design:
     plus TP1 (half) and TP2 (rest). After TP1, the stop moves to entry (breakeven).
   - /panic closes everything and turns auto-trading off.
 """
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -383,7 +384,17 @@ async def watch() -> list[tuple[int, str, dict | None]]:
                 if st == "FILLED" or (st in ("EXPIRED", "CANCELED") and filled > 0):
                     t.update(state="open", qty=filled, filled_at=now, fill_price=float(o.get("avgPrice") or t["entry"] * t["mult"]) / t["mult"])
                     _update(t["signal_id"], state="open", qty=filled, filled_at=now, fill_price=t["fill_price"])
-                    await _protect(t)
+                    try:
+                        await _protect(t)
+                    except LiveError as e:          # never leave a position without a stop
+                        await _flatten(t)
+                        pnl = await _realized(t)
+                        _update(t["signal_id"], state="closed", closed_at=int(time.time()), pnl=pnl,
+                                note=f"protection failed: {e}")
+                        out.append((t["chat_id"], f"⚠️ LIVE #{t['signal_id']} {t['fsymbol']} filled, but I couldn't "
+                                                  f"place the stop loss, so I closed it right away: {e}",
+                                    {**t, "pnl": pnl, "filled": True}))
+                        continue
                     out.append((t["chat_id"], f"▶️ LIVE #{t['signal_id']} {t['fsymbol']} {t['direction']} filled at "
                                               f"{_p(t['fill_price'])}. Stop loss + targets placed on Binance.", None))
                 elif st in ("EXPIRED", "CANCELED", "REJECTED"):
@@ -393,7 +404,7 @@ async def watch() -> list[tuple[int, str, dict | None]]:
                 continue
             amt = pos.get(t["fsymbol"], 0)
             if amt == 0:                                   # closed by SL / TP2 / manual
-                await asyncio_sleep(1)
+                await asyncio.sleep(1)
                 await _cancel_all(t["fsymbol"])
                 pnl = await _realized(t)
                 _update(t["signal_id"], state="closed", closed_at=now, pnl=pnl)
@@ -410,15 +421,14 @@ async def watch() -> list[tuple[int, str, dict | None]]:
                                           f"Stop moved to entry, so this trade can't lose now.", None))
             if t["mode"] == "day" and now - (t["filled_at"] or now) > 20 * 3600:            # day trade: end of day
                 await _flatten(t)
-                out.append((t["chat_id"], f"🔔 LIVE #{t['signal_id']} {t['fsymbol']}: end of day, closed at market.", None))
+                await asyncio.sleep(1)
+                pnl = await _realized(t)
+                _update(t["signal_id"], state="closed", closed_at=now, pnl=pnl, note="end of day")
+                out.append((t["chat_id"], f"🔔 LIVE #{t['signal_id']} {t['fsymbol']}: end of day, closed at market.",
+                            {**t, "pnl": pnl, "filled": True}))
         except LiveError as e:
             log.warning("live watch #%s: %s", t["signal_id"], e)
     return out
-
-
-async def asyncio_sleep(s):
-    import asyncio
-    await asyncio.sleep(s)
 
 
 async def panic(chat_id: int) -> str:

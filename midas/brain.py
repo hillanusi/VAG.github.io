@@ -73,6 +73,8 @@ async def think(user_id: int, question: str, history: list[dict] | None = None) 
         resp = await client.messages.create(
             model=MODEL, max_tokens=1500, system=SYSTEM, tools=TOOLS, messages=messages)
         messages.append({"role": "assistant", "content": resp.content})
+        if resp.stop_reason == "pause_turn":
+            continue
         if resp.stop_reason != "tool_use":
             return "".join(b.text for b in resp.content if b.type == "text").strip() or "…"
         results = []

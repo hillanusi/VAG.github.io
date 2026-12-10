@@ -153,7 +153,8 @@ def risk_check(acc: dict, symbol: str | None = None) -> str | None:
     streak, last = storage.losing_streak(acc["chat_id"])
     limit = int(os.getenv("STREAK_LIMIT", "3"))
     pause_h = int(os.getenv("STREAK_PAUSE_HOURS", "12"))
-    if storage.get_settings(acc["chat_id"])["paused_until"] > now or (streak >= limit and now - last < pause_h * 3600):
+    st = storage.get_settings(acc["chat_id"])
+    if st["paused_until"] > now or (streak >= limit and now - last < pause_h * 3600 and st["paused_until"] < last):
         return f"cooling off after {streak} losses in a row"
     t = today_stats(acc["chat_id"])
     if t["pnl"] <= -bal * acc["daily_loss_pct"] / 100:
@@ -233,7 +234,9 @@ def apply_balance(acc: dict, bal: float) -> list[str]:
         fields.update(stopped=1, enabled=0)
         notes.append("🛑 Safety breaker: balance is below 50% of the start. Auto-trading STOPPED. "
                      "Review /autostats before restarting.")
-    elif bal < peak * 0.85 and acc["paused_until"] < time.time():
+    elif bal < peak * 0.85 and acc["balance"] >= acc["peak"] * 0.85:
+        # fires once when the balance first drops 15% below the peak; after the 48h pause trading resumes
+        # (re-pausing on every balance sync would freeze the account forever, since it can't recover while paused)
         fields["paused_until"] = int(time.time()) + 48 * 3600
         notes.append("⏸ Drawdown breaker: 15% below the peak, so auto-trading is paused for 48h.")
     m = goal_of(acc)
