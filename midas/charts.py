@@ -4,6 +4,7 @@ Crypto data sources, tried in order until one has the coin:
   Binance -> KuCoin -> Gate -> MEXC -> Bybit -> OKX -> DEX pools (GeckoTerminal, on-chain tokens)
 Names like 'dogecoin' or 'shiba' are turned into tickers through CoinGecko search.
 Forex/metals: Twelve Data."""
+import asyncio
 import calendar
 import os
 import time
@@ -196,13 +197,29 @@ def source_label(sym: dict) -> str:
     return src.get("name", "Twelve Data" if sym["market"] == "forex" else "unknown")
 
 
+CACHE_TTL = {"5m": 60, "15m": 120, "1h": 300, "4h": 900, "1d": 1800}   # seconds a chart stays fresh enough
+TWELVE_RPM = int(os.getenv("TWELVE_DATA_RPM", "8"))                     # free plan: 8 requests a minute
+_twelve = {"lock": None, "last": 0.0}
+
+
+async def _twelve_wait():
+    """Space out forex requests so the free Twelve Data plan never rejects them."""
+    if _twelve["lock"] is None:
+        _twelve["lock"] = asyncio.Lock()
+    async with _twelve["lock"]:
+        wait = 60 / TWELVE_RPM - (time.time() - _twelve["last"])
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _twelve["last"] = time.time()
+
+
 async def candles(sym: dict, tf: str, limit: int = 300) -> list[dict]:
     """Oldest -> newest list of {t, o, h, l, c, v}."""
     if sym["market"] == "crypto":
         await resolve(sym)
     key = f"{sym['display']}|{tf}|{limit}"
     hit = _cache.get(key)
-    if hit and time.time() - hit[0] < 60:
+    if hit and time.time() - hit[0] < CACHE_TTL.get(tf, 60):
         return hit[1]
     async with httpx.AsyncClient(timeout=20) as c:
         if sym["market"] == "crypto":
@@ -213,6 +230,7 @@ async def candles(sym: dict, tf: str, limit: int = 300) -> list[dict]:
         else:
             if not TWELVE_KEY:
                 raise ChartError("Forex needs TWELVE_DATA_API_KEY (free at twelvedata.com).")
+            await _twelve_wait()
             r = await c.get(TWELVE, params={"symbol": sym["symbol"], "interval": TF[tf][1],
                                             "outputsize": limit, "apikey": TWELVE_KEY, "format": "JSON",
                                             "timezone": "UTC"})

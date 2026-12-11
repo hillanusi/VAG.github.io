@@ -190,7 +190,7 @@ def daily_summary(acc: dict) -> str | None:
              f"Balance ${acc['balance']:,.2f} · open trades: {len(open_trades(acc['chat_id']))}"]
     if rows and not opened:
         lines.append("Why no trade (latest scan):\n" + rows[0]["status"][:600])
-    lines.append("_Full history: /autolog_")
+    lines.append("_Full history: /autotrade log_")
     return "\n".join(lines)
 
 
@@ -233,9 +233,25 @@ def risk_check(acc: dict, symbol: str | None = None) -> str | None:
     return None
 
 
+HUNTER_MIN_CONF = int(os.getenv("HUNTER_MIN_CONF", "4"))       # hunter takes weaker trades, but sized small
+HUNTER_EVERY_H = float(os.getenv("HUNTER_EVERY_HOURS", "2"))     # and hunts more often
+
+
+def hunter_on(chat_id: int) -> bool:
+    return bool(storage.get_settings(chat_id)["hunter"])
+
+
+def min_conf(acc: dict) -> int:
+    return min(acc["min_conf"], HUNTER_MIN_CONF) if hunter_on(acc["chat_id"]) else acc["min_conf"]
+
+
+def scan_every_h(acc: dict) -> float:
+    return min(SCAN_EVERY_H, HUNTER_EVERY_H) if hunter_on(acc["chat_id"]) else SCAN_EVERY_H
+
+
 def conf_factor(conf: int) -> float:
-    """Bet more only when more evidence agrees."""
-    return 1.0 if conf >= 8 else 0.85 if conf == 7 else 0.7 if conf == 6 else 0.6
+    """Bet more only when more evidence agrees. Weak (grade C) trades risk a third to a half."""
+    return 1.0 if conf >= 8 else 0.85 if conf == 7 else 0.7 if conf == 6 else 0.5 if conf == 5 else 0.35
 
 
 def size_trade(acc: dict, sig: dict, same_dir_open: int = 0) -> dict:
@@ -302,7 +318,7 @@ def apply_balance(acc: dict, bal: float) -> list[str]:
     if bal < acc["start_balance"] * 0.5:
         fields.update(stopped=1, enabled=0)
         notes.append("🛑 Safety breaker: balance is below 50% of the start. Auto-trading STOPPED. "
-                     "Review /autostats before restarting.")
+                     "Review /autotrade stats before restarting.")
     elif bal < peak * 0.85 and acc["balance"] >= acc["peak"] * 0.85:
         # fires once when the balance first drops 15% below the peak; after the 48h pause trading resumes
         # (re-pausing on every balance sync would freeze the account forever, since it can't recover while paused)
@@ -316,7 +332,7 @@ def apply_balance(acc: dict, bal: float) -> list[str]:
         fields["unlocked_notified"] = 1
         notes.append(f"🏁 Milestone: ${bal:,.2f} reached! Day trading is now UNLOCKED: during London/New York "
                      f"hours Midas looks for day trades first and still takes swing trades. The daily profit "
-                     f"target (/autorules target 5) can now be used.")
+                     f"target (/autotrade rules target 5) can now be used.")
     update_account(acc["chat_id"], **fields)
     return notes
 
@@ -359,8 +375,8 @@ def _reject(acc: dict, sig: dict) -> str | None:
         return f"{sig['symbol']}: only trades on a DEX pool, too thin for the auto-trader"
     if sig["direction"] == "NO_TRADE":
         return f"{sig['symbol']}: research said NO TRADE ({(sig.get('reasons') or [''])[0][:120]})"
-    if sig.get("confidence", 0) < acc["min_conf"]:
-        return f"{sig['symbol']}: confidence {sig['confidence']}/10, below the {acc['min_conf']}/10 minimum"
+    if sig.get("confidence", 0) < min_conf(acc):
+        return f"{sig['symbol']}: confidence {sig['confidence']}/10, below the {min_conf(acc)}/10 minimum"
     reason = risk_check(acc, sig["symbol"])
     if reason:
         return f"{sig['symbol']}: {reason}"
@@ -374,7 +390,7 @@ async def _candidates(acc: dict, watch: list[str], mode: str) -> tuple[list[str]
         syms = list(watch)
     else:
         try:
-            cands, n = await screener.scan_market(mode, top=10 if is_live(acc) else 6)
+            cands, n = await screener.scan_market(mode, top=10 if is_live(acc) else 8, hunter=hunter_on(acc["chat_id"]))
             syms = [c["base"] for c in cands]
             notes = {c["base"]: screener.note(c) for c in cands}
         except screener.ScreenError:
@@ -415,6 +431,7 @@ async def run_once(acc: dict) -> tuple[str, dict | None, int | None, dict | None
         return f"🤖 No new trade: {reason}.", None, None, None
     mode = pick_mode(acc)
     watch = storage.get_watchlist(acc["chat_id"])
+    hunter = hunter_on(acc["chat_id"])
     modes = ["day", "swing"] if mode == "day" else ["swing"]     # after unlock: day first, swing as fallback
     picks, reads, notes, screened = [], {}, {}, 0
     for mode in modes:
@@ -426,6 +443,9 @@ async def run_once(acc: dict) -> tuple[str, dict | None, int | None, dict | None
         reads = await _reads(syms, tfs)
         if reads:
             picks = await signals.pick_best(reads, max_picks=2)
+            if hunter:          # keep hunting through the rest, best-ranked first
+                picks += [s for s in (list(notes) or list(reads)) if s in reads and s not in picks]
+                picks = picks[:4]
         if picks:
             break
     where = "your watchlist" if watch else f"{screened} liquid coins"
@@ -433,7 +453,7 @@ async def run_once(acc: dict) -> tuple[str, dict | None, int | None, dict | None
         return f"🤖 Screened {where} ({'/'.join(modes)}): no clean setup. Waiting is a position too.", None, None, None
     skipped, sig = [], None
     for pick in picks:                     # the best candidate first; if research rejects it, try the next one
-        sig = await signals.generate(pick, notes.get(pick, ""), mode=mode)
+        sig = await signals.generate(pick, notes.get(pick, ""), mode=mode, force=hunter)
         why = _reject(acc, sig)
         if not why:
             break
@@ -478,7 +498,7 @@ def stats_text(acc: dict) -> str:
              else "🟢 ON" if acc["enabled"] else "⚪ OFF")
     unlock = acc["unlock_balance"]
     label = f"LIVE on Binance {binance_live.env_label()}" if is_live(acc) else "PAPER"
-    lines = [f"🤖 *Auto-trader ({label})*: {state}",
+    lines = [f"🤖 *Auto-trader ({label})*: {state}" + (" · 🐺 hunter mode" if hunter_on(acc["chat_id"]) else ""),
              f"Balance: *${acc['balance']:,.2f}* (start ${acc['start_balance']:,.0f}, {ret:+.1f}%)",
              f"Peak ${acc['peak']:,.2f} · drawdown {dd:.1f}% · running {days:.0f} day(s)",
              f"Trades: {len(filled)} filled · win rate {len(wins) / len(filled) * 100:.0f}%" if filled else "Trades: none filled yet",
@@ -486,11 +506,11 @@ def stats_text(acc: dict) -> str:
              f"Open now: {len(open_trades(acc['chat_id']))}",
              f"Today: {today_stats(acc['chat_id'])['pnl']:+.2f}$",
              (f"Last scan: {(time.time() - last[0]['ts']) / 3600:.1f}h ago, "
-              f"{'trade opened' if last[0]['opened'] else 'no trade'} (why: /autolog)") if last
+              f"{'trade opened' if last[0]['opened'] else 'no trade'} (why: /autotrade log)") if last
              else "Last scan: none yet" + ("" if acc["enabled"] else " (auto-trader is OFF: /autotrade on)"),
              f"\n*Rules*: risk {acc['risk_pct']:g}%/trade · daily stop -{acc['daily_loss_pct']:g}% · "
-             f"max {acc['max_trades_day']} trades/day, {acc['max_open']} open · min conf {acc['min_conf']}/10 · "
-             f"max lev {acc['max_leverage']:g}x · full risk only at conf 8+ · half risk on a correlated 2nd trade",
+             f"max {acc['max_trades_day']} trades/day, {acc['max_open']} open · min conf {min_conf(acc)}/10 · "
+             f"max lev {acc['max_leverage']:g}x · risk by grade: A 100%, B 70-85%, C 35-50% · half on a correlated 2nd trade",
              f"First goal ${goal_of(acc):,.0f}: " + ("✅ reached" if acc["balance"] >= goal_of(acc)
                                                        else f"${goal_of(acc) - acc['balance']:,.2f} to go"),
              f"Day trading unlocks at ${unlock:,.0f}: "

@@ -83,6 +83,17 @@ DAY TRADING MODE (this request): the trade must open and close within the same d
   (Asian session, low 5m volume/ATR, weekend), prefer NO_TRADE.
 - Set timeframe to something like '15M/5M intraday (close by end of day)'. Any trade not finished by the end of the day gets closed."""
 
+HUNTER_RULES = f"""
+
+HUNTER MODE (this request): the user wants a TRADE. Crypto always moves somewhere, so find the best available one.
+- Do NOT answer NO_TRADE because the setup is imperfect. Pick the better side (long or short) and build the cleanest
+  trade you can: entry near a real level, stop BEYOND the swing with an ATR buffer, targets at the next real levels,
+  risk/reward to TP1 at least {MIN_RR}. Ranges are tradable too: buy support / sell resistance with the stop outside.
+- Be HONEST with confidence. A weak setup gets 4-5; the system then sizes it small. Never inflate confidence.
+- Put the main weakness of the trade in the reasons, so the user knows the risk.
+- NO_TRADE is only allowed if: there is no chart data, high-impact news (CPI, FOMC, NFP) is due within 60 minutes,
+  or no stop/target combination reaches R:R {MIN_RR} near the current price."""
+
 TOOLS = [
     {"name": "analyze_chart",
      "description": "Multi-timeframe technical read: trend, EMAs, RSI + divergence, MACD, ATR, Bollinger, market structure, candle pattern, volatility, support/resistance, VWAP (intraday), BTC context for altcoins, and the data source. Works for ANY crypto coin (any exchange or DEX) and forex/metals.",
@@ -182,8 +193,13 @@ def is_day_request(note: str) -> bool:
     return any(w in note.lower() for w in DAY_WORDS)
 
 
-async def generate(symbol: str, user_note: str = "", mode: str | None = None) -> dict:
-    """Run the research loop and return a validated signal dict. mode: 'swing' or 'day'."""
+def grade(conf: int) -> str:
+    return "A" if conf >= 8 else "B" if conf >= 6 else "C"
+
+
+async def generate(symbol: str, user_note: str = "", mode: str | None = None, force: bool = False) -> dict:
+    """Run the research loop and return a validated signal dict. mode: 'swing' or 'day'.
+    force (hunter mode): always look for a tradable setup and grade it, instead of skipping weak ones."""
     mode = mode or ("day" if is_day_request(user_note) else "swing")
     sym = charts.parse_symbol(symbol)
     try:
@@ -191,8 +207,8 @@ async def generate(symbol: str, user_note: str = "", mode: str | None = None) ->
     except charts.ChartError as e:
         return {"symbol": sym["display"], "market": sym["market"], "direction": "NO_TRADE", "mode": mode,
                 "confidence": 0, "reasons": [str(e)]}
-    state = {"price": None, "atr_entry": None}
-    system = SYSTEM + (DAY_RULES if mode == "day" else "")
+    state = {"price": None, "atr_entry": None, "pushed": False}
+    system = SYSTEM + (DAY_RULES if mode == "day" else "") + (HUNTER_RULES if force else "")
     tfs = ("4h", "1h", "15m", "5m") if mode == "day" else ("1d", "4h", "1h")
     kind = "day trade (open and close today)" if mode == "day" else "trade"
     prompt = (f"Give me your best {kind} on {sym['display']} ({sym['market']}, data: {charts.source_label(sym)}). "
@@ -233,13 +249,20 @@ async def generate(symbol: str, user_note: str = "", mode: str | None = None) ->
                     sig["market"] = sym["market"]
                     sig["mode"] = mode
                     err = validate(sig, state["price"], mode, state["atr_entry"] if mode == "day" else None)
+                    if not err and force and sig["direction"] == "NO_TRADE" and not state["pushed"]:
+                        state["pushed"] = True      # hunter: push back once, then accept a real NO_TRADE reason
+                        err = ("Hunter mode: give the best available LONG or SHORT with honest (even low) confidence. "
+                               "Only NO_TRADE for missing data, high-impact news within 60 min, or no valid "
+                               f"stop/targets with R:R >= {MIN_RR}. If so, say exactly which one.")
                     if err:
                         out = {"error": err}
                     else:
                         sig["price_at_signal"] = state["price"]
                         sig["source"] = charts.source_label(sym)
                         floor = MIN_CONF_DAY if mode == "day" else MIN_CONF_SWING
-                        if sig["direction"] != "NO_TRADE" and sig.get("confidence", 0) < floor:
+                        if sig["direction"] != "NO_TRADE":
+                            sig["grade"] = grade(sig.get("confidence", 0))
+                        if not force and sig["direction"] != "NO_TRADE" and sig.get("confidence", 0) < floor:
                             sig["reasons"] = [f"Best idea was {sig['direction']} at only {sig['confidence']}/10, "
                                               f"below the {floor}/10 minimum, so I'm skipping it."] + sig.get("reasons", [])
                             sig["direction"] = "NO_TRADE"
@@ -281,8 +304,10 @@ def render(sig: dict, signal_id: int | None = None) -> str:
         f"R:R {sig['rr1']} / {sig['rr2']} | Risk {sig['risk_pct']}%"
     )
     reasons = "\n".join(f"• {r}" for r in sig.get("reasons", []))
+    g = sig.get("grade") or grade(sig.get("confidence", 0))
+    gtext = {"A": "A, strong setup", "B": "B, solid setup", "C": "C, weak setup: small size, or skip it"}[g]
     return (f"{emoji} *{head}{tag}{sig['symbol']} {sig['direction']}*  ·  {sig.get('timeframe', '')}\n"
-            f"Confidence: *{sig['confidence']}/10*\n\n"
+            f"Confidence: *{sig['confidence']}/10*  ·  Grade *{gtext}*\n\n"
             f"```\n{block}\n```\n"
             f"*Why*\n{reasons}\n\n"
             f"*Cancel if:* {sig.get('invalidation', '-')}\n\n"

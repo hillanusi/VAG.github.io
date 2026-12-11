@@ -133,13 +133,17 @@ def score(h: list[dict], l: list[dict], btc_bias: str | None = None) -> dict:
     return best
 
 
-async def scan_market(mode: str = "swing", top: int = 8, min_vol: float = MIN_VOL) -> tuple[list[dict], int]:
-    """Screen the liquid market. Returns (best candidates, number of coins screened)."""
-    coins = await universe(min_vol)
+async def scan_market(mode: str = "swing", top: int = 8, min_vol: float = MIN_VOL,
+                      min_score: float | None = None, hunter: bool = False) -> tuple[list[dict], int]:
+    """Screen the liquid market. Returns (best candidates, number of coins screened).
+    hunter: screen more coins and always return the best ones, whatever their score."""
+    if min_score is None:
+        min_score = 0.0 if hunter else MIN_SCORE
+    coins = await universe(min_vol / 3 if hunter else min_vol, int(MAX_COINS * 1.7) if hunter else MAX_COINS)
     tfs = ("1h", "15m") if mode == "day" else ("4h", "1h")
     btc_bias = None
     try:
-        btc_bias = _bias(await charts.candles(await charts.resolve(charts.parse_symbol("btc")), tfs[0], 250))
+        btc_bias = _bias(await charts.candles(await charts.resolve(charts.parse_symbol("btc")), tfs[0], 300))
     except charts.ChartError:
         pass
     sem = asyncio.Semaphore(8)
@@ -152,15 +156,44 @@ async def scan_market(mode: str = "swing", top: int = 8, min_vol: float = MIN_VO
                     sym["source"] = {"name": "Binance"}
                 else:
                     await charts.resolve(sym)
-                h = await charts.candles(sym, tfs[0], 250)
-                l = await charts.candles(sym, tfs[1], 250)
+                h = await charts.candles(sym, tfs[0], 300)
+                l = await charts.candles(sym, tfs[1], 300)
                 return {**c, **score(h, l, None if c["base"] == "BTC" else btc_bias)}
             except Exception:
                 return None
 
     res = [r for r in await asyncio.gather(*(one(c) for c in coins)) if r]
     res.sort(key=lambda r: -r["score"])
-    return [r for r in res if r["score"] >= MIN_SCORE][:top], len(coins)
+    return [r for r in res if r["score"] >= min_score][:top], len(coins)
+
+
+FOREX = [x.strip().upper() for x in os.getenv(
+    "FOREX_LIST", "EURUSD,GBPUSD,USDJPY,AUDUSD,USDCAD,USDCHF,NZDUSD,EURJPY,GBPJPY,XAUUSD,XAGUSD").split(",") if x.strip()]
+
+
+async def scan_forex(mode: str = "swing", top: int = 6, min_score: float | None = None,
+                     hunter: bool = False) -> tuple[list[dict], int]:
+    """Same scoring for forex pairs and gold/silver (data: Twelve Data)."""
+    if not charts.TWELVE_KEY:
+        raise ScreenError("Forex needs a free TWELVE_DATA_API_KEY (twelvedata.com) in your Railway Variables.")
+    if min_score is None:
+        min_score = 0.0 if hunter else MIN_SCORE
+    tfs = ("1h", "15m") if mode == "day" else ("4h", "1h")
+
+    async def one(pair):
+        try:
+            sym = charts.parse_symbol(pair)
+            h = await charts.candles(sym, tfs[0], 300)
+            l = await charts.candles(sym, tfs[1], 300)
+            return {"base": pair, "vol": None, "chg": None, **score(h, l)}
+        except Exception:
+            return None
+
+    res = [r for r in await asyncio.gather(*(one(p) for p in FOREX)) if r]
+    if not res:
+        raise ScreenError("Couldn't load forex charts (check TWELVE_DATA_API_KEY, or the daily limit was reached).")
+    res.sort(key=lambda r: -r["score"])
+    return [r for r in res if r["score"] >= min_score][:top], len(FOREX)
 
 
 def note(c: dict) -> str:
@@ -170,7 +203,7 @@ def note(c: dict) -> str:
 
 
 def render(cands: list[dict], screened: int) -> str:
-    lines = [f"🌐 *Screened {screened} liquid coins*, best candidates:"]
+    lines = [f"🌐 *Screened {screened} markets*, best candidates:"]
     for c in cands:
         icon = "🟢" if c["direction"] == "LONG" else "🔴"
         extra = f" · 24h {c['chg']:+.1f}%" if c.get("chg") is not None else ""

@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS whale_watch (
     id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, coin TEXT, min_usd REAL, last_ts INTEGER
 );
 CREATE TABLE IF NOT EXISTS settings (
-    chat_id INTEGER PRIMARY KEY, balance REAL, risk_pct REAL DEFAULT 1.0, paused_until INTEGER DEFAULT 0
+    chat_id INTEGER PRIMARY KEY, balance REAL, risk_pct REAL DEFAULT 1.0, paused_until INTEGER DEFAULT 0,
+    hunter INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS wallets (chat_id INTEGER, address TEXT, label TEXT, PRIMARY KEY (chat_id, address));
 CREATE TABLE IF NOT EXISTS weekly (chat_id INTEGER PRIMARY KEY);
@@ -59,6 +60,8 @@ def init():
         cols = [r["name"] for r in c.execute("PRAGMA table_info(signals)")]
         if "mode" not in cols:   # upgrade databases created before day mode
             c.execute("ALTER TABLE signals ADD COLUMN mode TEXT DEFAULT 'swing'")
+        if "hunter" not in [r["name"] for r in c.execute("PRAGMA table_info(settings)")]:
+            c.execute("ALTER TABLE settings ADD COLUMN hunter INTEGER DEFAULT 1")
 
 
 # ---------- portfolio ----------
@@ -272,15 +275,17 @@ def signals_since(chat_id: int, ts: int) -> list[dict]:
 def get_settings(chat_id: int) -> dict:
     with db() as c:
         r = c.execute("SELECT * FROM settings WHERE chat_id=?", (chat_id,)).fetchone()
-        return dict(r) if r else {"chat_id": chat_id, "balance": None, "risk_pct": 1.0, "paused_until": 0}
+        d = dict(r) if r else {"chat_id": chat_id, "balance": None, "risk_pct": 1.0, "paused_until": 0}
+        d["hunter"] = 1 if d.get("hunter") is None else d["hunter"]
+        return d
 
 
 def update_settings(chat_id: int, **fields):
     cur = get_settings(chat_id)
     cur.update(fields)
     with db() as c:
-        c.execute("INSERT OR REPLACE INTO settings (chat_id, balance, risk_pct, paused_until) VALUES (?,?,?,?)",
-                  (chat_id, cur["balance"], cur["risk_pct"], cur["paused_until"]))
+        c.execute("INSERT OR REPLACE INTO settings (chat_id, balance, risk_pct, paused_until, hunter) VALUES (?,?,?,?,?)",
+                  (chat_id, cur["balance"], cur["risk_pct"], cur["paused_until"], cur["hunter"]))
 
 
 def losing_streak(chat_id: int) -> tuple[int, int]:

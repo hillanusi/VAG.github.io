@@ -19,73 +19,24 @@ import alerts, autotrade, binance_live, brain, chart_image, charts, market, port
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("midas")
 
-HELP = """👑 *Midas*, your crypto analyst
+HELP = """👑 *Midas*, your trading hunter
 
-*Just talk to me*: "Is SOL a good long-term bet?", "Why is the market down today?"
+🎯 *Signals*
+/signal: best trade on EVERYTHING (crypto + forex)
+/crypto: best trade on the whole crypto market
+/forex: best trade on forex, gold and silver
+/signal btc · /signal gold: one coin or pair
+Add *day* for a day trade: /crypto day · /signal eurusd day
 
-*Trade signals* 🎯
-/signal btc: full research → trade to copy (crypto)
-/signal eurusd · /signal gold: forex and metals
-/day btc · /day gold: ⚡ day trade (opens and closes today)
-/dayscan: best day trades on the watchlist
-/hunt · /dayhunt: 🌐 screen the WHOLE market (every liquid coin, longs + shorts) for the best trade
-/watchlist pepe wif link gold: set your own scan list
-/scan trending · /dayscan trending: scan today's hottest coins
-/scan top · /scan top 50 · /dayscan top: scan the top 30 (or up to 50) coins by market cap
-/scan all = /hunt (whole market) · the auto-trader hunts the whole market when your watchlist is empty
-Works with ANY coin: /signal pepe, /day wif, /signal render…
+🤖 */autotrade*: Midas trades by itself
+/autotrade on · off · now · stats · log · rules · paper 150
 
-*Whales* 🐋
-/whales pepe: are whales buying or selling right now?
-/whalealert pepe 10000: ping me on every trade over $10k
-/whalealerts: list · /delwhale 2: delete
+🔌 */live*: Binance
+/live on · off · panic (close everything NOW)
 
-*Your account* 💰
-/balance 500: your account size, so every signal shows exactly how much to buy
-/risk 1: % of the account to risk per trade (default 1%)
-/resume: un-pause signals after a losing streak
+💬 *Anything else, just ask*: "price of SOL?", "why is BTC down?", "is PEPE a good buy?"
 
-*Wallets* 👛
-/wallet <address>: see any BTC/ETH/SOL wallet's holdings
-/wallet add <address> main: save it · /wallets: all saved · /wallet remove main
-
-*Auto-trader (paper/demo)* 🤖
-/paper 150: create a pretend $150 account (resets it)
-/autotrade on · /autotrade off · /autotrade now: trade by itself every few hours
-/autostats: balance, win rate, drawdown, progress to your goals (2x deposit, then day-trade unlock)
-/autolog: every scan and why it did or didn't trade (you also get a short check every evening)
-/autorules: see or change the safety rules
-
-*Binance live* 🔌
-/live: connection status, balance, positions
-/live on: auto-trader uses Binance (Demo or Real, set in Railway)
-/live off: back to paper · /panic: close everything NOW
-
-*Weekly report* 📅
-/weekly: report now · /weekly on: every Sunday · /weekly off
-/scan: check the watchlist, give the best setups
-/signals: open trades · /stats: Midas' real win rate
-
-*Research*
-/price btc eth sol: live prices
-/report sol: full analysis of a coin
-/market: market mood, dominance, Fear & Greed, trending
-
-*Portfolio*
-/add btc 0.05 65000: add coin, amount, buy price
-/remove btc [amount]: remove all or part
-/portfolio: value and profit/loss
-
-*Alerts*
-/alert btc above 100000
-/alert eth below 3000
-/alert sol move 5: ping me on any 5% move
-/alerts: list · /delalert 3: delete
-
-*Daily brief*
-/brief 8: brief every day at 08:00 UTC · /brief off
-
-_Not financial advice. I analyse, you decide._"""
+_Every trade has a stop loss and a grade (A strong, B solid, C weak). Not financial advice._"""
 
 
 async def reply(update: Update, text: str):
@@ -323,16 +274,36 @@ async def deliver(update: Update, ctx, sig: dict):
 WATCHLIST = os.getenv("WATCHLIST", "BTC,ETH,SOL,XAUUSD,EURUSD").split(",")
 
 
+def _split_day(args: list[str]) -> tuple[list[str], str]:
+    """'day' anywhere in the arguments = day-trade mode."""
+    rest = [a for a in args if a.lower() not in ("day", "intraday", "scalp")]
+    return rest, "day" if len(rest) < len(args) else "swing"
+
+
+async def crypto_cmd(update: Update, ctx):
+    _, mode = _split_day(ctx.args or [])
+    await _scan(update, ctx, mode=mode, args=["crypto"])
+
+
+async def forex_cmd(update: Update, ctx):
+    _, mode = _split_day(ctx.args or [])
+    await _scan(update, ctx, mode=mode, args=["forex"])
+
+
 async def signal_cmd(update: Update, ctx):
-    if not ctx.args:
-        return await reply(update, "Usage: /signal btc  ·  /signal eurusd  ·  /signal gold")
+    args, mode = _split_day(ctx.args or [])
+    if not args:                                    # no coin: hunt everything
+        return await _scan(update, ctx, mode=mode, args=["everything"])
+    if mode == "day":
+        ctx.args = args
+        return await day_cmd(update, ctx)
     if not await guard(update):
         return
-    sym, note = ctx.args[0], " ".join(ctx.args[1:])
+    sym, note = args[0], " ".join(args[1:])
     disp = charts.parse_symbol(sym)["display"]
     await reply(update, f"🔎 Researching *{disp}*: charts (1D/4H/1H), news, X sentiment… ~1 min")
     await typing(update, ctx)
-    sig = await signals.generate(sym, note)
+    sig = await signals.generate(sym, note, force=is_hunter(update))
     await deliver(update, ctx, sig)
 
 
@@ -345,8 +316,29 @@ async def day_cmd(update: Update, ctx):
     disp = charts.parse_symbol(sym)["display"]
     await reply(update, f"⚡ Day-trade research on *{disp}*: 4H/1H/15M/5M charts, news calendar, X… ~1 min")
     await typing(update, ctx)
-    sig = await signals.generate(sym, note, mode="day")
+    sig = await signals.generate(sym, note, mode="day", force=is_hunter(update))
     await deliver(update, ctx, sig)
+
+
+HUNT_TRIES = int(os.getenv("HUNT_TRIES", "5"))     # max coins researched in depth per hunt
+
+
+def is_hunter(update: Update) -> bool:
+    return bool(storage.get_settings(update.effective_chat.id)["hunter"])
+
+
+async def hunter_cmd(update: Update, ctx):
+    chat = update.effective_chat.id
+    arg = (ctx.args or [""])[0].lower()
+    if arg in ("on", "off"):
+        storage.update_settings(chat, hunter=int(arg == "on"))
+    on = bool(storage.get_settings(chat)["hunter"])
+    await reply(update, ("🐺 *Hunter mode ON*: Midas always hunts down a trade. /signal, /crypto and /forex screen "
+                         "every market and keep researching until they find a valid one. Every trade still has a stop loss, R:R ≥ "
+                         f"{signals.MIN_RR:g}, and a grade: A strong, B solid, C weak (the auto-trader risks less on "
+                         "weak ones).\nTurn off: /hunter off" if on else
+                         "🛡 *Hunter mode OFF*: Midas only gives a trade when the setup is clean, otherwise NO TRADE.\n"
+                         "Turn on: /hunter on"))
 
 
 async def dayscan(update: Update, ctx):
@@ -383,17 +375,31 @@ async def _scan(update: Update, ctx, mode: str, args: list[str] | None = None):
         return
     args = ctx.args if args is None else args
     first = args[0].lower() if args else ""
+    hunter = is_hunter(update)
     label = "day trades" if mode == "day" else "setups"
     notes: dict[str, str] = {}
-    if first in ("all", "market", "any"):
-        await reply(update, f"🌐 Screening the whole market for {label}: every liquid coin, longs and shorts… ~1-2 min")
+    markets = {"all": ["crypto"], "market": ["crypto"], "any": ["crypto"], "crypto": ["crypto"],
+               "forex": ["forex"], "everything": ["crypto", "forex"]}.get(first)
+    if markets:
+        what = " + ".join(markets)
+        await reply(update, f"🐺 Hunting {what} for the best {'day trade' if mode == 'day' else 'trade'}: "
+                            f"every market, longs and shorts… "
+                            f"{'~3-5 min (forex data is slow on the free plan)' if 'forex' in markets else '~1-3 min'}")
         await typing(update, ctx)
-        try:
-            cands, n = await screener.scan_market(mode)
-        except screener.ScreenError as e:
-            return await reply(update, str(e))
+        cands, n, problems = [], 0, []
+        for mk in markets:
+            try:
+                c, k = await (screener.scan_market(mode, hunter=hunter) if mk == "crypto"
+                              else screener.scan_forex(mode, hunter=hunter))
+                cands += c; n += k
+            except screener.ScreenError as e:
+                problems.append(str(e))
+        if problems:
+            await reply(update, "⚠️ " + "\n⚠️ ".join(problems))
+        cands.sort(key=lambda c: -c["score"])
+        cands = cands[:8]
         if not cands:
-            return await reply(update, f"⏸ Screened {n} coins: nothing clean right now. Waiting is a position too.")
+            return await reply(update, f"⏸ Screened {n} markets: nothing clean right now. Waiting is a position too.")
         await reply(update, screener.render(cands, n))
         syms = [c["base"] for c in cands]
         notes = {c["base"]: screener.note(c) for c in cands}
@@ -437,11 +443,32 @@ async def _scan(update: Update, ctx, mode: str, args: list[str] | None = None):
     if not reads:
         return await reply(update, "Couldn't load any charts.")
     picks = await signals.pick_best(reads)
+    if hunter:   # best picks first, then the rest by screener rank, until one gives a valid trade
+        order = picks + [s for s in (list(notes) or list(reads)) if s in reads and s not in picks]
+        return await _hunt_until_found(update, ctx, order[:HUNT_TRIES], notes, mode)
     if not picks:
-        return await reply(update, "⏸ No clean setups on the watchlist right now. Patience pays.")
+        return await reply(update, "⏸ No clean setups right now. Patience pays. (Want a trade anyway? /hunter on)")
     for s in picks:
         sig = await signals.generate(s, notes.get(s, ""), mode=mode)
         await deliver(update, ctx, sig)
+
+
+async def _hunt_until_found(update: Update, ctx, order: list[str], notes: dict, mode: str):
+    misses = []
+    for i, s in enumerate(order):
+        await typing(update, ctx)
+        sig = await signals.generate(s, notes.get(s, ""), mode=mode, force=True)
+        if sig.get("direction") in ("LONG", "SHORT"):
+            if misses:
+                await reply(update, "🐺 Passed on: " + " · ".join(misses))
+            return await deliver(update, ctx, sig)
+        why = (sig.get("reasons") or ["no valid levels"])[0][:90]
+        misses.append(f"{s.upper()} ({why})")
+        if i + 1 < len(order):
+            await reply(update, f"🔄 {s.upper()}: no valid trade ({why}). Hunting the next one: {order[i + 1].upper()}…")
+    await reply(update, f"🐺 Researched {len(order)} coins and none had a valid stop/target with R:R ≥ "
+                        f"{signals.MIN_RR:g} right now:\n" + "\n".join(f"• {m}" for m in misses) +
+                        "\nTry /dayhunt (shorter moves) or again in an hour.")
 
 
 async def list_signals(update: Update, ctx):
@@ -532,23 +559,33 @@ async def paper_cmd(update: Update, ctx):
         start = float(ctx.args[0].replace("$", "").replace(",", "")) if ctx.args else 150.0
         assert 10 <= start <= 1_000_000
     except (ValueError, AssertionError):
-        return await reply(update, "Usage: /paper 150  (start balance of the pretend account)")
+        return await reply(update, "Usage: /autotrade paper 150  (start balance of the pretend account)")
     acc = autotrade.reset_account(update.effective_chat.id, start)
     await reply(update, f"🧪 Paper account ready: *${start:,.2f}* (pretend money, real prices and fees).\n"
-                        f"⚠️ It is OFF until you send /autotrade on. Rules: /autorules\n\n" + autotrade.stats_text(acc))
+                        f"⚠️ It is OFF until you send /autotrade on. Rules: /autotrade rules\n\n" + autotrade.stats_text(acc))
 
 
 async def autotrade_cmd(update: Update, ctx):
     chat = update.effective_chat.id
+    arg = (ctx.args or ["status"])[0].lower()
+    if arg == "paper":
+        ctx.args = ctx.args[1:]
+        return await paper_cmd(update, ctx)
     acc = autotrade.get_account(chat)
     if not acc:
-        return await reply(update, "First create the pretend account: /paper 150")
-    arg = (ctx.args or ["status"])[0].lower()
+        return await reply(update, "First create the pretend account: /autotrade paper 150")
+    if arg in ("stats", "status"):
+        return await reply(update, autotrade.stats_text(acc))
+    if arg == "log":
+        return await reply(update, autotrade.log_text(chat))
+    if arg == "rules":
+        ctx.args = ctx.args[1:]
+        return await autorules_cmd(update, ctx)
     if arg == "on":
         if acc["stopped"]:
-            return await reply(update, "🛑 This account was stopped by the safety breaker. Start fresh with /paper 150")
+            return await reply(update, "🛑 This account was stopped by the safety breaker. Start fresh with /autotrade paper 150")
         autotrade.update_account(chat, enabled=1)
-        return await reply(update, f"🤖 Auto-trader *ON* (paper). I'll scan every {autotrade.SCAN_EVERY_H:g}h and "
+        return await reply(update, f"🤖 Auto-trader *ON* (paper). I'll scan every {autotrade.scan_every_h(acc):g}h and "
                                    f"trade only when a setup passes every safety rule. You'll get a message for "
                                    f"every trade. Run a cycle right now: /autotrade now")
     if arg == "off":
@@ -559,12 +596,12 @@ async def autotrade_cmd(update: Update, ctx):
         await typing(update, ctx)
         await auto_cycle(ctx.bot, acc, verbose=True)
         return
-    await reply(update, autotrade.stats_text(acc))
+    await reply(update, "Options: /autotrade on · off · now · stats · log · rules · paper 150")
 
 
 async def autostats_cmd(update: Update, ctx):
     acc = autotrade.get_account(update.effective_chat.id)
-    await reply(update, autotrade.stats_text(acc) if acc else "No paper account yet: /paper 150")
+    await reply(update, autotrade.stats_text(acc) if acc else "No paper account yet: /autotrade paper 150")
 
 
 RULES = {"risk": ("risk_pct", 0.25, 2.0), "dailystop": ("daily_loss_pct", 1, 10), "maxtrades": ("max_trades_day", 1, 10),
@@ -576,18 +613,19 @@ async def autorules_cmd(update: Update, ctx):
     chat = update.effective_chat.id
     acc = autotrade.get_account(chat)
     if not acc:
-        return await reply(update, "No paper account yet: /paper 150")
+        return await reply(update, "No paper account yet: /autotrade paper 150")
     if len(ctx.args) == 2 and ctx.args[0].lower() in RULES:
         field, lo, hi = RULES[ctx.args[0].lower()]
         try:
             v = max(lo, min(float(ctx.args[1].replace("$", "").replace("%", "")), hi))
         except ValueError:
-            return await reply(update, "Use a number, e.g. /autorules risk 1")
+            return await reply(update, "Use a number, e.g. /autotrade rules risk 1")
         autotrade.update_account(chat, **{field: v})
         return await reply(update, f"✅ {ctx.args[0]} set to {v:g} (allowed {lo:g}-{hi:g}).")
-    await reply(update, autotrade.stats_text(acc) + "\n\n*Change a rule:*\n"
-                "/autorules risk 1 (% per trade) · dailystop 3 (%) · maxtrades 3 · maxopen 2\n"
-                "minconf 6 · leverage 2 (max 5) · unlock 500 ($) · target 5 ($/day, only after unlock)")
+    await reply(update, autotrade.stats_text(acc) + "\n\n*Change a rule:* /autotrade rules risk 1\n"
+                "risk 1 (% per trade) · dailystop 3 (%) · maxtrades 3 · maxopen 2\n"
+                "minconf 6 · leverage 2 (max 5) · unlock 500 ($) · target 5 ($/day, only after unlock)\n"
+                "Hunter mode (always find a trade): /hunter on · /hunter off")
 
 
 async def auto_cycle(bot, acc: dict, verbose: bool = False):
@@ -624,7 +662,7 @@ async def auto_cycle(bot, acc: dict, verbose: bool = False):
 async def autotrade_job(ctx: ContextTypes.DEFAULT_TYPE):
     now = dt.datetime.now(dt.timezone.utc).timestamp()
     for acc in autotrade.enabled_accounts():
-        if now - (acc["last_scan"] or 0) >= autotrade.SCAN_EVERY_H * 3600 - 60:
+        if now - (acc["last_scan"] or 0) >= autotrade.scan_every_h(acc) * 3600 - 60:
             await auto_cycle(ctx.bot, acc)
         if dt.datetime.now(dt.timezone.utc).hour >= 20:          # once a day, in the evening (UTC)
             text = autotrade.daily_summary(autotrade.get_account(acc["chat_id"]))
@@ -643,13 +681,15 @@ async def autolog_cmd(update: Update, ctx):
 async def live_cmd(update: Update, ctx):
     chat = update.effective_chat.id
     arg = (ctx.args or ["status"])[0].lower()
+    if arg == "panic":
+        return await panic_cmd(update, ctx)
     if not binance_live.enabled():
         return await reply(update, "🔌 Binance isn't connected yet. Add BINANCE_API_KEY and BINANCE_API_SECRET in "
                                    "Railway Variables (and BINANCE_DEMO=1 for demo), then /live again.")
     if arg == "on":
         if not binance_live.DEMO and (len(ctx.args) < 2 or ctx.args[1] != "CONFIRM"):
             return await reply(update, "⚠️ This is *REAL MONEY* mode (BINANCE_DEMO=0).\n"
-                                       "Midas will open real Futures trades with your rules (/autorules).\n"
+                                       "Midas will open real Futures trades with your rules (/autotrade rules).\n"
                                        "If you're sure, send: /live on CONFIRM")
         try:
             await binance_live.prepare_account()
@@ -666,7 +706,7 @@ async def live_cmd(update: Update, ctx):
         return await reply(update, f"🔌 *Auto-trader now uses Binance {binance_live.env_label()}*\n"
                                    f"Balance: ${bal:,.2f} · goals: ${autotrade._round10(bal * autotrade.GOAL_X):,.0f} "
                                    f"then ${autotrade._round10(bal * autotrade.UNLOCK_X):,.0f}\n"
-                                   f"Rules: /autorules · Start it: /autotrade on · Emergency: /panic")
+                                   f"Rules: /autotrade rules · Start it: /autotrade on · Emergency: /panic")
     if arg == "off":
         autotrade.update_account(chat, exchange=0)
         return await reply(update, "🧪 Back to PAPER mode. Live trades that are still open stay protected by "
@@ -811,13 +851,30 @@ async def on_error(update, ctx: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("⚠️ Something went wrong, please try again.")
 
 
+MENU = [("signal", "Best trade on everything (crypto + forex)"),
+        ("crypto", "Best trade on the whole crypto market"),
+        ("forex", "Best trade on forex, gold and silver"),
+        ("autotrade", "Auto-trader: on · off · now · stats · log · rules"),
+        ("live", "Binance: on · off · panic"),
+        ("help", "How to use Midas")]
+
+
+async def set_menu(app):
+    """The '/' menu in Telegram shows only the main commands (old ones still work if typed)."""
+    from telegram import BotCommand
+    try:
+        await app.bot.set_my_commands([BotCommand(c, d) for c, d in MENU])
+    except Exception as e:
+        log.warning("set menu failed: %s", e)
+
+
 def main():
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if not token:
         raise SystemExit("Set TELEGRAM_BOT_TOKEN in your .env file")
     storage.init()
     autotrade.init()
-    app = Application.builder().token(token).concurrent_updates(True).build()
+    app = Application.builder().token(token).concurrent_updates(True).post_init(set_menu).build()
 
     for name, fn in [("start", start), ("help", start), ("price", price), ("market", market_cmd),
                      ("report", report), ("add", add), ("remove", remove),
@@ -825,7 +882,8 @@ def main():
                      ("delalert", del_alert), ("brief", brief),
                      ("signal", signal_cmd), ("scan", scan), ("signals", list_signals),
                      ("stats", stats_cmd), ("day", day_cmd), ("dayscan", dayscan),
-                     ("hunt", hunt), ("dayhunt", dayhunt),
+                     ("hunt", hunt), ("dayhunt", dayhunt), ("hunter", hunter_cmd),
+                     ("crypto", crypto_cmd), ("forex", forex_cmd),
                      ("watchlist", watchlist_cmd), ("whales", whales_cmd), ("whalealert", whalealert_cmd),
                      ("whalealerts", whalealerts_cmd), ("delwhale", delwhale_cmd), ("weekly", weekly_cmd),
                      ("balance", balance_cmd), ("risk", risk_cmd), ("resume", resume_cmd),

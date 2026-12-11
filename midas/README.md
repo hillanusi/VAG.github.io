@@ -36,39 +36,26 @@ auto-trader runs on a paper (pretend) account, and only trades on Binance if you
 5. Open your bot in Telegram and send `/start`.
 
 ## Commands
+Only a few, and the Telegram `/` menu shows just these:
+
 | Command | What it does |
 |---|---|
-| any message | Ask the analyst |
-| `/signal btc` / `/signal eurusd` / `/signal gold` | Full research → trade to copy |
-| `/scan` | Best setups on your watchlist |
-| `/day btc` / `/day gold` | ⚡ Day trade (opens and closes today) |
-| `/dayscan` | Best day trades on your watchlist |
-| `/hunt` · `/dayhunt` | Screen the whole liquid market for the best trade (same as `/scan all`) |
-| `/scan top` · `/scan top 50` | Scan the top 30 (or up to 50) coins by market cap |
-| `/watchlist pepe wif gold` | Set your own scan list (`/scan trending` = hottest coins) |
-| `/whales pepe` | Are whales buying or selling right now? |
-| `/whalealert pepe 10000` | Ping on every trade over $10k (`/whalealerts`, `/delwhale 2`) |
-| `/balance 500` · `/risk 1` | Account size + risk %, so every signal says exactly how much to buy |
-| `/resume` | Un-pause signals after a losing streak (auto-pause after 3 losses for 12h) |
-| `/wallet <address>` | Holdings of any public BTC/ETH/SOL wallet (`/wallet add <addr> main`, `/wallets`) |
-| `/paper 150` | Create a pretend $150 account for the auto-trader |
-| `/autotrade on` · `off` · `now` | Midas trades the paper account by itself every few hours |
-| `/autolog` | Every auto-trade scan and why it did or didn't trade (plus a short check every evening) |
-| `/autostats` · `/autorules` | Results, progress to $300/$500, and the safety rules |
-| `/live` · `/live on` · `/live off` | Binance connection status / auto-trader uses Binance / back to paper |
-| `/panic` | Close every Midas position and cancel orders on Binance NOW, auto-trader off |
-| `/weekly` | Weekly report now (`/weekly on` = every Sunday 18:00 UTC) |
-| `/signals` | Open trades and their status |
-| `/stats` | Midas' real win rate and total R |
-| `/price btc eth` | Live prices |
-| `/report sol` | Full coin analysis |
-| `/market` | Market cap, dominance, Fear & Greed, trending |
-| `/add btc 0.05 65000` | Add a holding (coin, amount, buy price) |
-| `/remove btc [amount]` | Remove all or part |
-| `/portfolio` | Value + profit/loss |
-| `/alert btc above 100000` | Price alert (`above`, `below`, `move 5`) |
-| `/alerts`, `/delalert 3` | List / delete alerts |
-| `/brief 8`, `/brief off`, `/brief` | Daily brief at 08:00 UTC / off / right now |
+| `/signal` | 🐺 Best trade on EVERYTHING (crypto + forex) |
+| `/crypto` | Best trade on the whole crypto market (every liquid coin, longs + shorts) |
+| `/forex` | Best trade on forex pairs, gold and silver (needs `TWELVE_DATA_API_KEY`) |
+| `/signal btc` · `/signal gold` | One coin or pair |
+| add `day` | Day trade instead of swing: `/crypto day`, `/signal eurusd day` |
+| `/autotrade` | `on` · `off` · `now` · `stats` · `log` · `rules` · `paper 150` |
+| `/live` | `on` · `off` · `panic` (close everything on Binance NOW) |
+| any message | Ask anything: prices, news, "is SOL a good buy?" |
+
+**Hunter mode** (ON by default, `/hunter off` to stop it): Midas always hunts down a trade instead of saying
+NO TRADE. It keeps researching the next-best market until one has a valid setup. Every trade still has a stop loss
+and R:R ≥ 1.5, and gets a grade: **A** strong, **B** solid, **C** weak. The auto-trader risks less on weaker grades
+(A 100%, B 70-85%, C 35-50% of normal) and hunts every 2 hours.
+
+The older commands (`/scan`, `/whales`, `/portfolio`, `/alert`, `/balance`, `/brief`, `/weekly`…) still work if you
+type them; they're just hidden from the menu.
 
 ## Project layout
 ```
