@@ -53,6 +53,7 @@ auto-trader runs on a paper (pretend) account, and only trades on Binance if you
 | `/wallet <address>` | Holdings of any public BTC/ETH/SOL wallet (`/wallet add <addr> main`, `/wallets`) |
 | `/paper 150` | Create a pretend $150 account for the auto-trader |
 | `/autotrade on` · `off` · `now` | Midas trades the paper account by itself every few hours |
+| `/autolog` | Every auto-trade scan and why it did or didn't trade (plus a short check every evening) |
 | `/autostats` · `/autorules` | Results, progress to $300/$500, and the safety rules |
 | `/live` · `/live on` · `/live off` | Binance connection status / auto-trader uses Binance / back to paper |
 | `/panic` | Close every Midas position and cancel orders on Binance NOW, auto-trader off |

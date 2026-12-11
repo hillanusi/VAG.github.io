@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS paper_account (
     paused_until INTEGER DEFAULT 0, stopped INTEGER DEFAULT 0, unlocked_notified INTEGER DEFAULT 0,
     last_scan INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS auto_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, ts INTEGER, opened INTEGER, status TEXT
+);
 CREATE TABLE IF NOT EXISTS paper_trades (
     signal_id INTEGER PRIMARY KEY, chat_id INTEGER, symbol TEXT, direction TEXT, mode TEXT,
     risk_usd REAL, qty REAL, notional REAL, opened_at INTEGER,
@@ -79,6 +82,8 @@ def init():
         cols = [r["name"] for r in c.execute("PRAGMA table_info(paper_account)")]
         if "exchange" not in cols:     # 0 = paper, 1 = Binance (demo or real, see BINANCE_DEMO)
             c.execute("ALTER TABLE paper_account ADD COLUMN exchange INTEGER DEFAULT 0")
+        if "last_summary" not in cols:  # day (UTC) of the last 'still alive' summary
+            c.execute("ALTER TABLE paper_account ADD COLUMN last_summary INTEGER DEFAULT 0")
     binance_live.init()
 
 
@@ -145,6 +150,57 @@ def today_stats(chat_id: int) -> dict:
     opened = _trades(chat_id, "opened_at>=?", (ds,))
     closed = _trades(chat_id, "settled=1 AND settled_at>=?", (ds,))
     return {"opened": len(opened), "pnl": sum(t["pnl"] or 0 for t in closed)}
+
+
+# ---------------- cycle log: so you can always see what the auto-trader did and why ----------------
+def log_cycle(chat_id: int, status: str, opened: bool):
+    with storage.db() as c:
+        c.execute("INSERT INTO auto_log (chat_id, ts, opened, status) VALUES (?,?,?,?)",
+                  (chat_id, int(time.time()), int(opened), status[:1500]))
+        c.execute("DELETE FROM auto_log WHERE chat_id=? AND id NOT IN "
+                  "(SELECT id FROM auto_log WHERE chat_id=? ORDER BY id DESC LIMIT 200)", (chat_id, chat_id))
+
+
+def recent_log(chat_id: int, n: int = 10, since: int = 0) -> list[dict]:
+    with storage.db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM auto_log WHERE chat_id=? AND ts>=? ORDER BY id DESC LIMIT ?",
+                                           (chat_id, since, n))]
+
+
+def log_text(chat_id: int, n: int = 10) -> str:
+    rows = recent_log(chat_id, n)
+    if not rows:
+        return "🤖 No auto-trade cycles yet. Is it on? /autotrade on (or run one now: /autotrade now)"
+    lines = [f"🗒 *Last {len(rows)} auto-trade cycles* (newest first)"]
+    for r in rows:
+        when = dt.datetime.fromtimestamp(r["ts"], dt.timezone.utc).strftime("%d %b %H:%M UTC")
+        lines.append(f"\n*{when}*{' ✅ trade opened' if r['opened'] else ''}\n{r['status']}")
+    return "\n".join(lines)
+
+
+def daily_summary(acc: dict) -> str | None:
+    """Once a day: proof of life + why no trades, so silence never looks like a dead bot."""
+    day = int(time.time()) // 86400
+    if acc.get("last_summary") == day:
+        return None
+    update_account(acc["chat_id"], last_summary=day)
+    rows = recent_log(acc["chat_id"], 50, since=_day_start())
+    opened = sum(r["opened"] for r in rows)
+    lines = [f"🤖 *Auto-trader daily check*: {len(rows)} scan(s) today, {opened} trade(s) opened.",
+             f"Balance ${acc['balance']:,.2f} · open trades: {len(open_trades(acc['chat_id']))}"]
+    if rows and not opened:
+        lines.append("Why no trade (latest scan):\n" + rows[0]["status"][:600])
+    lines.append("_Full history: /autolog_")
+    return "\n".join(lines)
+
+
+def storage_warning() -> str | None:
+    """On Railway without a Volume, every redeploy wipes the database (paper account, settings, history)."""
+    if os.getenv("RAILWAY_ENVIRONMENT") and not os.getenv("MIDAS_DB", "").startswith("/data"):
+        return ("⚠️ Your data is NOT saved between deploys: every redeploy or restart wipes the paper account and "
+                "switches auto-trading off. Fix: in Railway add a Volume mounted at /data, then set the variable "
+                "MIDAS_DB=/data/midas.db")
+    return None
 
 
 # ---------------- risk engine ----------------
@@ -297,6 +353,20 @@ async def _reads(syms: list[str], tfs: tuple) -> dict:
     return {k: v for k, v in await asyncio.gather(*(one(s) for s in syms)) if v}
 
 
+def _reject(acc: dict, sig: dict) -> str | None:
+    """Why the auto-trader won't take this researched signal, or None if it's tradable."""
+    if "DEX" in (sig.get("source") or ""):
+        return f"{sig['symbol']}: only trades on a DEX pool, too thin for the auto-trader"
+    if sig["direction"] == "NO_TRADE":
+        return f"{sig['symbol']}: research said NO TRADE ({(sig.get('reasons') or [''])[0][:120]})"
+    if sig.get("confidence", 0) < acc["min_conf"]:
+        return f"{sig['symbol']}: confidence {sig['confidence']}/10, below the {acc['min_conf']}/10 minimum"
+    reason = risk_check(acc, sig["symbol"])
+    if reason:
+        return f"{sig['symbol']}: {reason}"
+    return None
+
+
 async def _candidates(acc: dict, watch: list[str], mode: str) -> tuple[list[str], dict, int]:
     """Coins to research: the watchlist, or the best of the whole market. Live = Binance Futures only."""
     notes = {}
@@ -355,22 +425,21 @@ async def run_once(acc: dict) -> tuple[str, dict | None, int | None, dict | None
         tfs = ("1h", "15m", "5m") if mode == "day" else ("1d", "4h", "1h")
         reads = await _reads(syms, tfs)
         if reads:
-            picks = await signals.pick_best(reads, max_picks=1)
+            picks = await signals.pick_best(reads, max_picks=2)
         if picks:
             break
     where = "your watchlist" if watch else f"{screened} liquid coins"
     if not picks:
         return f"🤖 Screened {where} ({'/'.join(modes)}): no clean setup. Waiting is a position too.", None, None, None
-    sig = await signals.generate(picks[0], notes.get(picks[0], ""), mode=mode)
-    if "DEX" in (sig.get("source") or ""):
-        return f"🤖 {sig['symbol']}: only trades on a DEX pool, too thin for the auto-trader. Skipped.", sig, None, None
-    if sig["direction"] == "NO_TRADE":
-        return f"🤖 {sig['symbol']}: research said NO TRADE. " + (sig.get("reasons") or [""])[0][:150], sig, None, None
-    if sig.get("confidence", 0) < acc["min_conf"]:
-        return f"🤖 {sig['symbol']}: confidence {sig['confidence']}/10 is below the {acc['min_conf']}/10 minimum. Skipped.", sig, None, None
-    reason = risk_check(acc, sig["symbol"])
-    if reason:
-        return f"🤖 {sig['symbol']} skipped: {reason}.", sig, None, None
+    skipped, sig = [], None
+    for pick in picks:                     # the best candidate first; if research rejects it, try the next one
+        sig = await signals.generate(pick, notes.get(pick, ""), mode=mode)
+        why = _reject(acc, sig)
+        if not why:
+            break
+        skipped.append(why)
+    else:
+        return "🤖 No trade this cycle:\n" + "\n".join(f"• {w}" for w in skipped), sig, None, None
     same_dir = sum(1 for o in open_trades(acc["chat_id"]) if o["direction"] == sig["direction"])
     size = size_trade(acc, sig, same_dir)
     sig["auto"] = True
@@ -404,6 +473,7 @@ def stats_text(acc: dict) -> str:
     days = max(1, (time.time() - acc["created_at"]) / 86400)
     ret = (acc["balance"] / acc["start_balance"] - 1) * 100
     dd = (1 - acc["balance"] / acc["peak"]) * 100 if acc["peak"] else 0
+    last = recent_log(acc["chat_id"], 1)
     state = ("🛑 STOPPED" if acc["stopped"] else "⏸ paused" if acc["paused_until"] > time.time()
              else "🟢 ON" if acc["enabled"] else "⚪ OFF")
     unlock = acc["unlock_balance"]
@@ -415,6 +485,9 @@ def stats_text(acc: dict) -> str:
              f"Fees paid: ${sum(t['fees'] or 0 for t in trades):.2f}",
              f"Open now: {len(open_trades(acc['chat_id']))}",
              f"Today: {today_stats(acc['chat_id'])['pnl']:+.2f}$",
+             (f"Last scan: {(time.time() - last[0]['ts']) / 3600:.1f}h ago, "
+              f"{'trade opened' if last[0]['opened'] else 'no trade'} (why: /autolog)") if last
+             else "Last scan: none yet" + ("" if acc["enabled"] else " (auto-trader is OFF: /autotrade on)"),
              f"\n*Rules*: risk {acc['risk_pct']:g}%/trade · daily stop -{acc['daily_loss_pct']:g}% · "
              f"max {acc['max_trades_day']} trades/day, {acc['max_open']} open · min conf {acc['min_conf']}/10 · "
              f"max lev {acc['max_leverage']:g}x · full risk only at conf 8+ · half risk on a correlated 2nd trade",
@@ -431,6 +504,9 @@ def stats_text(acc: dict) -> str:
             import math
             need = math.log(unlock / acc["balance"]) / math.log(1 + per_day)
             lines.append(f"At this pace: ~{need:.0f} more days to ${unlock:,.0f} (just an estimate)")
+    warn = storage_warning()
+    if warn:
+        lines.append(warn)
     if len(filled) < 30:
         lines.append(f"_{len(filled)}/30 trades: too early to trust. Go live only after 30+ trades with profit._")
     return "\n".join(lines)

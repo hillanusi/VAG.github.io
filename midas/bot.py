@@ -53,6 +53,7 @@ Works with ANY coin: /signal pepe, /day wif, /signal render…
 /paper 150: create a pretend $150 account (resets it)
 /autotrade on · /autotrade off · /autotrade now: trade by itself every few hours
 /autostats: balance, win rate, drawdown, progress to your goals (2x deposit, then day-trade unlock)
+/autolog: every scan and why it did or didn't trade (you also get a short check every evening)
 /autorules: see or change the safety rules
 
 *Binance live* 🔌
@@ -534,7 +535,7 @@ async def paper_cmd(update: Update, ctx):
         return await reply(update, "Usage: /paper 150  (start balance of the pretend account)")
     acc = autotrade.reset_account(update.effective_chat.id, start)
     await reply(update, f"🧪 Paper account ready: *${start:,.2f}* (pretend money, real prices and fees).\n"
-                        f"Turn it on with /autotrade on. Rules: /autorules\n\n" + autotrade.stats_text(acc))
+                        f"⚠️ It is OFF until you send /autotrade on. Rules: /autorules\n\n" + autotrade.stats_text(acc))
 
 
 async def autotrade_cmd(update: Update, ctx):
@@ -597,6 +598,7 @@ async def auto_cycle(bot, acc: dict, verbose: bool = False):
         log.exception("auto cycle failed")
         status, sig, sid, size = f"🤖 Cycle error: {e}", None, None, None
     autotrade.update_account(chat, last_scan=int(dt.datetime.now(dt.timezone.utc).timestamp()))
+    autotrade.log_cycle(chat, status, bool(sid))
     if size and size.get("risk_factor", 1) < 1:
         status += (f"\n⚖️ Risk scaled to {size['risk_factor'] * 100:.0f}% of normal "
                    f"(confidence {sig.get('confidence')}/10" + (", correlated with an open trade)" if size.get("correlated") else ")"))
@@ -624,6 +626,17 @@ async def autotrade_job(ctx: ContextTypes.DEFAULT_TYPE):
     for acc in autotrade.enabled_accounts():
         if now - (acc["last_scan"] or 0) >= autotrade.SCAN_EVERY_H * 3600 - 60:
             await auto_cycle(ctx.bot, acc)
+        if dt.datetime.now(dt.timezone.utc).hour >= 20:          # once a day, in the evening (UTC)
+            text = autotrade.daily_summary(autotrade.get_account(acc["chat_id"]))
+            if text:
+                try:
+                    await send(ctx.bot, acc["chat_id"], text)
+                except Exception as e:
+                    log.warning("daily summary failed: %s", e)
+
+
+async def autolog_cmd(update: Update, ctx):
+    await reply(update, autotrade.log_text(update.effective_chat.id))
 
 
 # ---------- Binance live ----------
@@ -817,7 +830,7 @@ def main():
                      ("whalealerts", whalealerts_cmd), ("delwhale", delwhale_cmd), ("weekly", weekly_cmd),
                      ("balance", balance_cmd), ("risk", risk_cmd), ("resume", resume_cmd),
                      ("wallet", wallet_cmd), ("wallets", wallets_cmd), ("paper", paper_cmd),
-                     ("autotrade", autotrade_cmd), ("autostats", autostats_cmd), ("autorules", autorules_cmd),
+                     ("autotrade", autotrade_cmd), ("autostats", autostats_cmd), ("autolog", autolog_cmd), ("autorules", autorules_cmd),
                      ("live", live_cmd), ("panic", panic_cmd)]:
         app.add_handler(CommandHandler(name, fn))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
