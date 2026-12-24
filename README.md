@@ -14,3 +14,12 @@ Everything (price, email, topics, sample words) is in **`config.js`**.
 
 ## Going live
 GitHub: **Settings → Pages → Deploy from branch → `main` / root**.
+
+# Coffee Shop POS
+
+A separate till app in **`pos/`** (open `/pos/` on the site). It covers the menu, orders, open orders,
+discounts, complimentary items, voids, receipts, reports and day close.
+
+- Data is stored only in the browser of the device that runs it. Devices do not share data.
+- Use **Settings → Download backup** regularly.
+- The manager PIN discourages staff mistakes. It is not strong security: anyone with full access to the device can get past it.
