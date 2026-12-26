@@ -68,6 +68,7 @@ const COLORS = ['#f6dcc3', '#cfe5f2', '#f7e8a9', '#d5e8c8', '#ecd6e8', '#d9dcf3'
 
 let S = { ...DEFAULTS }, items = [], tickets = [], shift = null;
 let tab = 'sell', cat = '', cartUp = false;
+let sel = '', cleared = null; // the line showing its add-ons, and the last cleared order
 const blank = () => ({ id: uid(), name: '', lines: [], disc: null });
 let cart = blank();
 
@@ -148,9 +149,9 @@ async function draw() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
   const html = await SCREENS[tab]();
   if (id !== drawId) return;
-  const g = $('.grid')?.scrollTop || 0;
+  const g = $('.grid')?.scrollTop || 0, ls = $('.lines')?.scrollTop || 0;
   $('#main').innerHTML = html;
-  if ($('.grid')) $('.grid').scrollTop = g;
+  if ($('.grid')) { $('.grid').scrollTop = g; $('.lines').scrollTop = ls; }
 }
 // Every category in the owner's order, then any the owner has not arranged yet.
 const allCats = () => {
@@ -161,6 +162,17 @@ const cats = () => allCats().map(c => c.name).filter(n => items.some(i => i.cat 
 const colorOf = n => allCats().find(c => c.name === n)?.color || COLORS[0];
 const iconOf = i => i.icon || allCats().find(c => c.name === i.cat)?.icon || '';
 const addonsFor = i => S.addons.filter(g => g.cats.includes(i.cat) || g.items.includes(i.id));
+const groupsOf = i => (i ? [...(i.opts.length ? [{ id: 'own', name: 'Sizes and extras', opts: i.opts }] : []), ...addonsFor(i)] : []);
+const lineGroups = l => (l && !l.saved ? groupsOf(items.find(i => i.id === l.item)) : []);
+// Lines made before add-ons became buttons only know the names of their choices.
+const picksOf = l => l.picks || l.opts.map(n => {
+  for (const g of lineGroups(l)) { const o = g.opts.find(x => x.name === n); if (o) return { g: g.id, ...o }; }
+  return { g: '', name: n, price: 0 };
+});
+const addonButtons = l => lineGroups(l).map(g => `<div class="ao"><span class="mute">${esc(g.name)}</span>${g.opts.map((o, k) => {
+  const on = picksOf(l).some(p => p.g === g.id && p.name === o.name);
+  return `<button data-a="opt" data-v="${esc(`${l.id}|${g.id}|${k}`)}" aria-pressed="${on}" class="${on ? 'on' : ''}">${esc(o.name)}${o.price ? ` +${num(o.price)}` : ''}</button>`;
+}).join('')}</div>`).join('');
 // "Large 1.00" on each line -> [{ name: 'Large', price: 100 }]
 const parseOpts = text => text.split('\n').map(x => x.trim()).filter(Boolean).map(x => {
   const m = x.match(/^(.+?)\s+\+?([\d.,]+)$/), p = m ? money(m[2]) : 0;
@@ -188,13 +200,14 @@ const SCREENS = {
     return `<div class="sell ${S.side === 'left' ? 'flip' : ''}"><section class="left">
       <div class="cats"><button data-a="cat" data-v="" class="${cat ? '' : 'on'}">All</button>${cats().map(c => `<button data-a="cat" data-v="${esc(c)}" class="${c === cat ? 'on' : ''}">${S.icons ? esc(allCats().find(x => x.name === c).icon) + ' ' : ''}${esc(c)}</button>`).join('')}</div>
       <div class="grid">${show.map(i => `<button class="item" style="--c:${esc(colorOf(i.cat))}" data-a="add" data-v="${esc(i.id)}">${S.icons && iconOf(i) ? `<i>${esc(iconOf(i))}</i>` : ''}<b>${esc(i.name)}</b>${S.prices ? `<span>${fmt(i.price)}</span>` : ''}</button>`).join('') || '<p class="empty">Nothing here yet. Add items in Menu.</p>'}</div>
+      ${lineGroups(lineOf(sel)).length ? `<div id="phoneOpts"><b>${esc(lineName(lineOf(sel)))}</b>${addonButtons(lineOf(sel))}</div>` : ''}
       <button id="showCart" class="go" data-a="cartUp">View order (${n}) · ${fmt(t.total)}</button>
     </section>
     <section class="cart ${cartUp ? 'up' : ''}">
       <div class="row"><button id="hideCart" data-a="cartUp">Back</button><b class="sp">${cart.name ? esc(cart.name) : 'New order'}</b><button data-a="clear" ${none ? 'disabled' : ''}>${cart.lines.some(l => l.saved) ? 'Void order' : 'Clear'}</button></div>
-      <div class="lines">${cart.lines.map(l => `<div class="ln"><div class="t"><span>${l.qty} × ${esc(lineName(l))}</span><span class="num">${fmt(l.comp ? 0 : l.price * l.qty)}</span></div>
+      <div class="lines">${cart.lines.map(l => `<div class="ln ${l.id === sel ? 'sel' : ''}"><div class="t"><span>${l.qty} × ${esc(lineName(l))}</span><span class="num">${fmt(l.comp ? 0 : l.price * l.qty)}</span></div>
         ${l.note ? `<div class="mute">${esc(l.note)}</div>` : ''}${l.comp ? `<div class="tag">Complimentary: ${esc(l.comp)}</div>` : ''}
-        <div class="row"><button data-a="less" data-v="${l.id}" aria-label="One less">−</button><button data-a="more" data-v="${l.id}" aria-label="One more" ${l.comp ? 'disabled' : ''}>+</button><button data-a="note" data-v="${l.id}">Note</button><button data-a="comp" data-v="${l.id}">${l.comp ? 'Undo free' : 'Free'}</button><button class="bad" data-a="void" data-v="${l.id}">${l.saved ? 'Void' : 'Remove'}</button></div></div>`).join('') || '<p class="empty">Tap an item to start the order.</p>'}</div>
+        <div class="row"><button data-a="less" data-v="${l.id}" aria-label="One less">−</button><button data-a="more" data-v="${l.id}" aria-label="One more" ${l.comp ? 'disabled' : ''}>+</button><button data-a="note" data-v="${l.id}">Note</button><button data-a="comp" data-v="${l.id}">${l.comp ? 'Undo free' : 'Free'}</button><button class="bad" data-a="void" data-v="${l.id}">${l.saved ? 'Void' : 'Remove'}</button>${lineGroups(l).length && l.id !== sel ? `<button data-a="sel" data-v="${l.id}">Add-ons</button>` : ''}</div>${l.id === sel ? addonButtons(l) : ''}</div>`).join('') || `<p class="empty">Tap an item to start the order.${cleared ? '<br><br><button data-a="undo">Bring back cleared order</button>' : ''}</p>`}</div>
       <div class="tot">${t.comp || t.disc || (S.tax && !S.taxIn) ? `<p><span>Subtotal</span><span>${fmt(t.gross)}</span></p>` : ''}
         ${t.comp ? `<p><span>Complimentary</span><span>${fmt(-t.comp)}</span></p>` : ''}
         ${t.disc ? `<p><span>Discount${cart.disc.pct ? ` ${cart.disc.pct}%` : ''}</span><span>${fmt(-t.disc)}</span></p>` : ''}
@@ -314,6 +327,7 @@ const zReport = z => `${head()}<p class="c b">DAY REPORT</p>${pl('Opened', time(
 
 /* ---------- actions ---------- */
 const lineOf = id => cart.lines.find(l => l.id === id);
+const showLine = () => $('.ln.sel')?.scrollIntoView({ block: 'nearest' });
 const saveCart = () => write(s => s('kv').put(cart, 'cart'));
 const changed = async () => { await saveCart(); await draw(); };
 const voidRec = (what, amount, reason, cash = 0) => ({ id: uid(), at: Date.now(), shift: shift?.id || '', what, amount, reason, cash });
@@ -386,25 +400,31 @@ const A = {
   cartUp() { cartUp = !cartUp; return draw(); },
   async add(id) {
     const i = items.find(x => x.id === id);
-    let opts = [], note = '';
-    const groups = [...(i.opts.length ? [{ name: 'Sizes and extras', opts: i.opts }] : []), ...addonsFor(i)];
-    if (groups.length) {
-      const opt = (g, k, v, name, extra, on) => `<label class="chk"><input type="${g.one ? 'radio' : 'checkbox'}" name="g${k}" value="${v}" ${on ? 'checked' : ''}><span class="sp">${esc(name)}</span><span>${extra}</span></label>`;
-      const r = await ask(i.name, groups.map((g, k) => `<fieldset><legend>${esc(g.name)}${g.must ? ' (required)' : ''}</legend>${g.one && !g.must ? opt(g, k, '', 'None', '', true) : ''}${g.opts.map((o, n) => opt(g, k, n, o.name, o.price ? '+' + fmt(o.price) : '')).join('')}</fieldset>`).join('') + '<label>Note<input name="note" maxlength="80" autocomplete="off"></label>',
-        d => ({ note: d.get('note').trim(), o: groups.flatMap((g, k) => {
-          const got = d.getAll('g' + k).filter(v => v !== '');
-          if (g.must && !got.length) throw `Choose: ${g.name}`;
-          return got.map(v => g.opts[v]);
-        }) }), 'Add');
-      if (!r) return;
-      opts = r.o; note = r.note;
+    const groups = groupsOf(i);
+    // A required group starts on its first choice, so one tap is always enough.
+    const picks = groups.filter(g => g.must).map(g => ({ g: g.id, ...g.opts[0] }));
+    // Items with add-ons get a line per tap, so "Large" changes one drink and not all of them.
+    const same = !groups.length && cart.lines.find(l => !l.saved && !l.comp && !l.note && !l.opts.length && l.item === id && l.price === i.price && l.name === i.name);
+    if (same) { same.qty++; sel = same.id; }
+    else {
+      const l = { id: uid(), item: id, name: i.name, opts: picks.map(p => p.name), picks, price: i.price + sum(picks, p => p.price), qty: 1, note: '', comp: '', saved: false };
+      cart.lines.push(l); sel = l.id;
     }
-    const price = i.price + sum(opts, o => o.price), names = opts.map(o => o.name);
-    const same = cart.lines.find(l => !l.saved && !l.comp && l.item === id && l.price === price && l.name === i.name && l.note === note && l.opts.join('|') === names.join('|'));
-    if (same) same.qty++;
-    else cart.lines.push({ id: uid(), item: id, name: i.name, opts: names, price, qty: 1, note, comp: '', saved: false });
-    await changed(); if ($('.lines')) $('.lines').scrollTop = 1e6;
+    cleared = null;
+    await changed(); showLine();
   },
+  async opt(v) {
+    const [id, gid, k] = v.split('|'), l = lineOf(id), g = lineGroups(l).find(x => x.id === gid), o = g?.opts[k];
+    if (!o) return;
+    const old = picksOf(l), mine = old.filter(p => p.g === gid), had = mine.some(p => p.name === o.name);
+    if (had && g.must && mine.length === 1) return toast(`${g.name} needs one choice`);
+    const picks = had ? old.filter(p => !(p.g === gid && p.name === o.name)) : [...old.filter(p => !(g.one && p.g === gid)), { g: gid, ...o }];
+    l.price += sum(picks, p => p.price) - sum(old, p => p.price);
+    l.picks = picks; l.opts = picks.map(p => p.name);
+    await changed(); showLine();
+  },
+  async sel(id) { sel = id; await draw(); showLine(); },
+  async undo() { if (cleared && !cart.lines.length) { cart = cleared; cleared = null; await changed(); } },
   async more(id) {
     const l = lineOf(id);
     if (!l.saved) l.qty++;
@@ -457,7 +477,8 @@ const A = {
       await storeEdit(v);
       return draw();
     }
-    if (await confirmBox('Clear this order?', 'Nothing has been paid or saved yet.', 'Clear')) { cart = blank(); await changed(); }
+    cleared = cart; cart = blank();
+    await changed();
   },
   async hold() {
     const r = await ask('Save as open order', `<label>Customer name or table<input name="n" maxlength="40" value="${esc(cart.name)}" autocomplete="off" autofocus></label>`, d => { const n = d.get('n').trim(); if (!n) throw 'Enter a name or table'; return { n }; }, 'Save');
@@ -465,7 +486,7 @@ const A = {
     const t = { ...cart, name: r.n, at: cart.at || Date.now(), lines: cart.lines.map(l => ({ ...l, saved: true })) };
     const next = tickets.some(x => x.id === t.id) ? tickets.map(x => (x.id === t.id ? t : x)) : [...tickets, t], empty = blank();
     await write(s => { s('kv').put(next, 'tickets'); s('kv').put(empty, 'cart'); });
-    tickets = next; cart = empty; cartUp = false;
+    tickets = next; cart = empty; cartUp = false; cleared = null;
     await draw(); toast('Saved to open orders');
   },
   async resume(id) {
@@ -474,7 +495,7 @@ const A = {
       const unsaved = cart.lines.length && (!old || JSON.stringify(old) !== JSON.stringify(cart));
       if (unsaved) return toast('Finish, save or clear the order in Sell first');
       cart = structuredClone(tickets.find(t => t.id === id));
-      await saveCart();
+      cleared = null; await saveCart();
     }
     tab = 'sell'; cartUp = true; await draw();
   },
@@ -515,7 +536,7 @@ const A = {
     const n = ((await getKv('lastNo')) || 0) + 1, left = tickets.filter(x => x.id !== cart.id), empty = blank();
     o.id = n;
     await write(s => { s('orders').add(o); s('kv').put(n, 'lastNo'); s('kv').put(left, 'tickets'); s('kv').put(empty, 'cart'); });
-    tickets = left; cart = empty; cartUp = false;
+    tickets = left; cart = empty; cartUp = false; cleared = null;
     await draw();
     if (await ask(`Order ${n} paid`, o.change ? `<p class="mute" style="margin:0">Change to give</p><p class="due">${fmt(o.change)}</p>` : '', () => true, 'Print receipt', f => { f.querySelector('.x').textContent = 'Next order'; })) printOut(receipt(o));
   },
@@ -587,7 +608,7 @@ const A = {
     const r = await ask(id ? 'Edit add-on group' : 'Add an add-on group', `<label>Group name<small>For example Milk, Syrup or Extra shots</small><input name="name" maxlength="40" autocomplete="off" value="${esc(g.name)}"></label>
       <label>Choices<small>One per line with the added price, e.g. Oat milk 0.75. No price means free</small><textarea name="opts" rows="4">${optsText(g.opts)}</textarea></label>
       <label>The customer can<select name="one"><option value="">Choose any number</option><option value="1" ${g.one ? 'selected' : ''}>Choose only one</option></select></label>
-      <label class="chk"><input type="checkbox" name="must" ${g.must ? 'checked' : ''}>Must choose before adding to the order</label>
+      <label class="chk"><input type="checkbox" name="must" ${g.must ? 'checked' : ''}>Always needs a choice (starts on the first one)</label>
       <fieldset><legend>Use it on</legend>${cats().map(c => `<label class="chk"><input type="checkbox" name="cats" value="${esc(c)}" ${g.cats.includes(c) ? 'checked' : ''}>Everything in ${esc(c)}</label><details ${items.some(i => i.cat === c && g.items.includes(i.id)) ? 'open' : ''}><summary>Or only some ${esc(c)}</summary>${items.filter(i => i.cat === c).map(i => `<label class="chk"><input type="checkbox" name="items" value="${esc(i.id)}" ${g.items.includes(i.id) ? 'checked' : ''}>${esc(i.name)}</label>`).join('')}</details>`).join('')}</fieldset>
       ${id ? '<button type="button" class="bad" id="del">Delete group</button>' : ''}`, d => {
       const name = d.get('name').trim(), opts = parseOpts(d.get('opts'));
@@ -659,7 +680,9 @@ const guard = fn => async (...a) => {
   busy = true;
   try { await fn(...a); } catch (e) { console.error(e); toast('Not saved: ' + (e.message || e)); } finally { busy = false; }
 };
-const run = guard((a, v) => A[a](v));
+const act = guard((a, v) => A[a](v));
+// Quick taps while the last one is still saving wait their turn instead of being lost.
+const run = (a, v) => (busy && ['add', 'opt', 'more'].includes(a) && !$('#dlg').open ? setTimeout(run, 10, a, v) : act(a, v));
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) run(b.dataset.a, b.dataset.v); });
 document.addEventListener('change', guard(async e => {
   const c = e.target.dataset?.c; if (!c) return;
