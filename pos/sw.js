@@ -1,5 +1,5 @@
 // Network first, so updates arrive; saved copy when the internet is down.
-const CACHE = 'pos-v1';
+const CACHE = 'pos-v2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -10,7 +10,7 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const res = await fetch(e.request, { signal: AbortSignal.timeout(4000) });
+      const res = await fetch(e.request, { cache: 'no-cache', signal: AbortSignal.timeout(4000) });
       if (res.ok) await cache.put(e.request, res.clone());
       return res;
     } catch (err) {

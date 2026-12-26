@@ -53,7 +53,12 @@ function getKv(k) {
 }
 
 /* ---------- state ---------- */
-const DEFAULTS = { shop: 'My Coffee Shop', info: '', footer: 'Thank you, see you soon!', cur: '$', dec: 2, tax: 0, taxIn: true, cur2: '', rate: 0, pin: '', paper: 80 };
+const DEFAULTS = { shop: 'My Coffee Shop', info: '', footer: 'Thank you, see you soon!', cur: '$', dec: 2, tax: 0, taxIn: true, cur2: '', rate: 0, pin: '', paper: 80,
+  cols: 0, colsPhone: 3, size: 'm', icons: true, prices: true, side: 'right', theme: 'green',
+  cats: [], addons: [], compWhy: ['Regular customer', 'Staff', 'Owner', 'Apology'], voidWhy: ['Wrong order', 'Customer changed mind', 'Quality problem', 'Test'],
+  discs: [5, 10, 15, 20, 50], notes: [500, 1000, 2000, 5000, 10000] };
+const THEMES = { green: ['Green', '#17352f', '#0b7a5b'], coffee: ['Coffee', '#3b2418', '#8a4b20'], navy: ['Navy', '#16294a', '#1f5fae'], wine: ['Wine red', '#4a1626', '#a02848'], black: ['Black', '#1c1c1c', '#3d3d3d'] };
+const ICONS = ['☕', '🍵', '🧋', '🥤', '🧊', '🍊', '🍋', '💧', '🥛', '🍫', '🥐', '🍪', '🧁', '🍩', '🍰', '🥪', '🥗', '🍟', '🍦', '⭐'];
 const SAMPLE = [
   ['Espresso', 'Hot drinks', 200], ['Americano', 'Hot drinks', 250], ['Cappuccino', 'Hot drinks', 350], ['Latte', 'Hot drinks', 350], ['Tea', 'Hot drinks', 200],
   ['Iced latte', 'Cold drinks', 400], ['Iced tea', 'Cold drinks', 300], ['Orange juice', 'Cold drinks', 350], ['Water', 'Cold drinks', 100],
@@ -128,9 +133,8 @@ async function manager() {
   return !!(await ask('Manager PIN', '<label>PIN<input name="p" type="password" inputmode="numeric" autocomplete="off" autofocus></label>',
     d => { if (d.get('p') !== S.pin) throw 'Wrong PIN'; return true; }));
 }
-const reasonField = list => `<div class="chips">${list.map(r => `<button type="button" data-to="reason" data-fill="${r}">${r}</button>`).join('')}</div><label>Reason<input name="reason" maxlength="80" autocomplete="off"></label>`;
+const reasonField = list => `<div class="chips">${list.map(r => `<button type="button" data-to="reason" data-fill="${esc(r)}">${esc(r)}</button>`).join('')}</div><label>Reason<input name="reason" maxlength="80" autocomplete="off"></label>`;
 const reasonOf = d => { const r = d.get('reason').trim(); if (!r) throw 'Choose or type a reason'; return r; };
-const COMP_WHY = ['Regular customer', 'Staff', 'Owner', 'Apology'], VOID_WHY = ['Wrong order', 'Customer changed mind', 'Quality problem', 'Test'];
 const qtyField = max => (max > 1 ? `<label>How many? (1 to ${max})<input name="qty" type="number" min="1" max="${max}" value="1"></label>` : '');
 const qtyOf = (d, max) => { if (max < 2) return 1; const q = +d.get('qty'); if (!Number.isInteger(q) || q < 1 || q > max) throw `Enter a number from 1 to ${max}`; return q; };
 
@@ -138,6 +142,7 @@ const qtyOf = (d, max) => { if (max < 2) return 1; const q = +d.get('qty'); if (
 let drawId = 0;
 async function draw() {
   const id = ++drawId;
+  applyLook();
   $('#shop').textContent = S.shop;
   $('#openCount').textContent = tickets.length || '';
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
@@ -147,18 +152,42 @@ async function draw() {
   $('#main').innerHTML = html;
   if ($('.grid')) $('.grid').scrollTop = g;
 }
-const cats = () => [...new Set(items.map(i => i.cat))];
-const colorOf = c => COLORS[cats().indexOf(c) % COLORS.length];
+// Every category in the owner's order, then any the owner has not arranged yet.
+const allCats = () => {
+  const known = S.cats.map(c => c.name);
+  return [...S.cats, ...[...new Set(items.map(i => i.cat))].filter(n => !known.includes(n)).map((name, k) => ({ name, icon: '', color: COLORS[(known.length + k) % COLORS.length] }))];
+};
+const cats = () => allCats().map(c => c.name).filter(n => items.some(i => i.cat === n));
+const colorOf = n => allCats().find(c => c.name === n)?.color || COLORS[0];
+const iconOf = i => i.icon || allCats().find(c => c.name === i.cat)?.icon || '';
+const addonsFor = i => S.addons.filter(g => g.cats.includes(i.cat) || g.items.includes(i.id));
+// "Large 1.00" on each line -> [{ name: 'Large', price: 100 }]
+const parseOpts = text => text.split('\n').map(x => x.trim()).filter(Boolean).map(x => {
+  const m = x.match(/^(.+?)\s+\+?([\d.,]+)$/), p = m ? money(m[2]) : 0;
+  if (p === null) throw `Check the price in "${x}"`;
+  return { name: m ? m[1] : x, price: p };
+});
+const optsText = o => esc(o.map(x => `${x.name} ${plain(x.price)}`).join('\n'));
+const iconField = v => `<label>Icon<small>Tap one, or type any emoji</small><input name="icon" maxlength="12" autocomplete="off" value="${esc(v || '')}"></label><div class="chips icons">${ICONS.map(i => `<button type="button" data-to="icon" data-fill="${i}">${i}</button>`).join('')}</div>`;
+function applyLook() {
+  const st = document.documentElement.style, t = THEMES[S.theme] || THEMES.green;
+  st.setProperty('--deep', t[1]); st.setProperty('--go', t[2]);
+  $('meta[name=theme-color]').content = t[1];
+  st.setProperty('--cols', S.cols ? `repeat(${S.cols},minmax(0,1fr))` : 'repeat(auto-fill,minmax(132px,1fr))');
+  st.setProperty('--colsPhone', `repeat(${S.colsPhone},minmax(0,1fr))`);
+  st.setProperty('--tile', { s: '64px', m: '92px', l: '128px' }[S.size]);
+  st.setProperty('--tileText', { s: '15px', m: '16px', l: '19px' }[S.size]);
+}
 const lineName = l => l.name + (l.opts?.length ? ' + ' + l.opts.join(', ') : '');
 
 const SCREENS = {
   sell() {
     if (cat && !cats().includes(cat)) cat = '';
-    const show = items.filter(i => i.on && (!cat || i.cat === cat));
+    const show = (cat ? [cat] : cats()).flatMap(c => items.filter(i => i.on && i.cat === c));
     const t = totals(cart), n = sum(cart.lines, l => l.qty), none = !n;
-    return `<div class="sell"><section class="left">
-      <div class="cats"><button data-a="cat" data-v="" class="${cat ? '' : 'on'}">All</button>${cats().map(c => `<button data-a="cat" data-v="${esc(c)}" class="${c === cat ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
-      <div class="grid">${show.map(i => `<button class="item" style="--c:${colorOf(i.cat)}" data-a="add" data-v="${esc(i.id)}"><b>${esc(i.name)}</b><span>${fmt(i.price)}</span></button>`).join('') || '<p class="empty">Nothing here yet. Add items in Menu.</p>'}</div>
+    return `<div class="sell ${S.side === 'left' ? 'flip' : ''}"><section class="left">
+      <div class="cats"><button data-a="cat" data-v="" class="${cat ? '' : 'on'}">All</button>${cats().map(c => `<button data-a="cat" data-v="${esc(c)}" class="${c === cat ? 'on' : ''}">${S.icons ? esc(allCats().find(x => x.name === c).icon) + ' ' : ''}${esc(c)}</button>`).join('')}</div>
+      <div class="grid">${show.map(i => `<button class="item" style="--c:${esc(colorOf(i.cat))}" data-a="add" data-v="${esc(i.id)}">${S.icons && iconOf(i) ? `<i>${esc(iconOf(i))}</i>` : ''}<b>${esc(i.name)}</b>${S.prices ? `<span>${fmt(i.price)}</span>` : ''}</button>`).join('') || '<p class="empty">Nothing here yet. Add items in Menu.</p>'}</div>
       <button id="showCart" class="go" data-a="cartUp">View order (${n}) · ${fmt(t.total)}</button>
     </section>
     <section class="cart ${cartUp ? 'up' : ''}">
@@ -183,7 +212,7 @@ const SCREENS = {
     return `<div class="page"><h2>Paid orders</h2>${rangePicker()}<div class="box">${list.length ? `<table><tr><th>No.</th><th>Time</th><th>Items</th><th class="num">Total</th><th></th></tr>${list.map(o => `<tr class="${o.void ? 'off' : ''}"><td>${o.id}</td><td>${time(o.at)}</td><td>${o.lines.map(l => `${l.qty} × ${esc(l.name)}`).join(', ')}${o.void ? `<div class="tag void">Voided: ${esc(o.void.reason)}</div>` : ''}</td><td class="num">${fmt(o.t.total)}</td><td class="num"><button data-a="view" data-v="${o.id}">View</button></td></tr>`).join('')}</table>` : '<p class="empty">No orders in this period.</p>'}</div></div>`;
   },
   menu() {
-    return `<div class="page"><div class="row"><h2 class="sp">Menu</h2><button class="go" data-a="edit" data-v="">Add item</button></div><br><div class="box">${items.length ? `<table><tr><th>Item</th><th>Category</th><th class="num">Price</th><th></th></tr>${cats().flatMap(c => items.filter(i => i.cat === c)).map(i => `<tr class="${i.on ? '' : 'off'}"><td><b>${esc(i.name)}</b>${i.on ? '' : ' (hidden)'}${i.opts.length ? `<div class="mute">${i.opts.map(o => `${esc(o.name)} +${fmt(o.price)}`).join(', ')}</div>` : ''}</td><td>${esc(i.cat)}</td><td class="num">${fmt(i.price)}</td><td class="num"><button data-a="edit" data-v="${esc(i.id)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">Your menu is empty. Add your first item.</p>'}</div></div>`;
+    return `<div class="page"><div class="row"><h2 class="sp">Menu</h2><button class="go" data-a="edit" data-v="">Add item</button></div><br><div class="box">${items.length ? `<table><tr><th>Item</th><th>Category</th><th class="num">Price</th><th></th></tr>${cats().flatMap(c => items.filter(i => i.cat === c)).map(i => `<tr class="${i.on ? '' : 'off'}"><td>${esc(iconOf(i))} <b>${esc(i.name)}</b>${i.on ? '' : ' (hidden)'}${i.opts.length ? `<div class="mute">${i.opts.map(o => `${esc(o.name)} +${fmt(o.price)}`).join(', ')}</div>` : ''}${addonsFor(i).length ? `<div class="mute">Add-ons: ${addonsFor(i).map(g => esc(g.name)).join(', ')}</div>` : ''}</td><td>${esc(i.cat)}</td><td class="num">${fmt(i.price)}</td><td class="num"><button data-a="up" data-v="${esc(i.id)}" aria-label="Move ${esc(i.name)} up">↑</button> <button data-a="down" data-v="${esc(i.id)}" aria-label="Move ${esc(i.name)} down">↓</button> <button data-a="edit" data-v="${esc(i.id)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">Your menu is empty. Add your first item.</p>'}</div></div>`;
   },
   async reports() {
     const orders = await inRange(), voids = await inRange('voids'), r = report(orders);
@@ -199,20 +228,31 @@ const SCREENS = {
       </div><h3>Closed days</h3><div class="box">${closings.length ? `<table><tr><th>Closed</th><th class="num">Sales</th><th class="num">Expected cash</th><th class="num">Counted</th><th class="num">Difference</th><th></th></tr>${closings.map(z => `<tr><td>${time(z.closedAt)}</td><td class="num">${fmt(z.r.total)}</td><td class="num">${fmt(z.c.expected)}</td><td class="num">${fmt(z.counted)}</td><td class="num">${fmt(z.counted - z.c.expected)}</td><td class="num"><button data-a="printZ" data-v="${esc(z.id)}">Print</button></td></tr>`).join('')}</table>` : '<p class="empty">No closed days yet.</p>'}</div></div>`;
   },
   settings() {
-    const f = (n, l, h = '', x = '') => `<label>${l}${h ? `<small>${h}</small>` : ''}<input name="${n}" value="${esc(S[n] || '')}" ${x}></label>`;
-    return `<div class="page"><h2>Settings</h2><form id="setForm"><div class="two"><div>
-      ${f('shop', 'Shop name', '', 'required maxlength="40"')}${f('info', 'Address or phone', 'Printed at the top of the receipt')}${f('footer', 'Message at the bottom of the receipt')}
-      <label>Receipt paper<select name="paper"><option value="80" ${S.paper === 80 ? 'selected' : ''}>80 mm</option><option value="58" ${S.paper === 58 ? 'selected' : ''}>58 mm</option></select></label></div><div>
-      ${f('cur', 'Currency symbol', '', 'required maxlength="5"')}
-      <label>Decimals<select name="dec"><option value="2" ${S.dec === 2 ? 'selected' : ''}>3.50</option><option value="0" ${S.dec === 0 ? 'selected' : ''}>350 (no decimals)</option></select></label>
-      ${f('cur2', 'Second currency', 'Optional. Shows the total in another currency too', 'maxlength="5"')}${f('rate', 'Second currency rate', 'How much of it equals 1 of the main currency', 'inputmode="decimal"')}</div><div>
-      ${f('tax', 'Tax %', 'Leave empty for no tax', 'inputmode="decimal"')}
-      <label class="chk"><input type="checkbox" name="taxIn" ${S.taxIn ? 'checked' : ''}>Menu prices already include tax</label><br>
-      ${f('pin', 'Manager PIN', 'Asked for voids, free items, discounts, Menu, Reports and Settings. Leave empty to turn off', 'type="password" inputmode="numeric" autocomplete="new-password"')}</div></div>
-      <p class="err" role="alert"></p><button class="go">Save settings</button></form>
-      <h3>Backup</h3><p class="mute">Your sales are stored only on this device, in this browser. Download a backup often and keep it somewhere else.</p>
-      <div class="row"><button data-a="backup">Download backup</button><button data-a="restore">Restore a backup</button></div></div>`;
+    const tabs = { shop: 'Shop', screen: 'Screen', cats: 'Categories', addons: 'Add-ons', quick: 'Quick buttons', backup: 'Backup' };
+    return `<div class="page"><h2>Settings</h2><div class="chips sub">${Object.entries(tabs).map(([k, v]) => `<button data-a="setTab" data-v="${k}" class="${k === setTab ? 'on' : ''}">${v}</button>`).join('')}</div>${SETTINGS[setTab]()}</div>`;
   }
+};
+
+let setTab = 'shop';
+const field = (n, l, h = '', x = '') => `<label>${l}${h ? `<small>${h}</small>` : ''}<input name="${n}" value="${esc(S[n] || '')}" ${x}></label>`;
+const pick = (n, l, o, h = '') => `<label>${l}${h ? `<small>${h}</small>` : ''}<select name="${n}">${o.map(([v, t]) => `<option value="${v}" ${String(S[n]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+const tick = (n, l) => `<input type="hidden" name="has_${n}"><label class="chk"><input type="checkbox" name="${n}" ${S[n] ? 'checked' : ''}>${l}</label>`;
+const listBox = (n, l, h, v) => `<label>${l}<small>${h}</small><textarea name="${n}" rows="5">${esc(v.join('\n'))}</textarea></label>`;
+const form = body => `<form id="setForm">${body}<p class="err" role="alert"></p><button class="go">Save settings</button></form>`;
+const count = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => [a + k, a + k]);
+const SETTINGS = {
+  shop: () => form(`<div class="two"><div>
+    ${field('shop', 'Shop name', '', 'required maxlength="40"')}${field('info', 'Address or phone', 'Printed at the top of the receipt')}${field('footer', 'Message at the bottom of the receipt')}${pick('paper', 'Receipt paper', [[80, '80 mm'], [58, '58 mm']])}</div><div>
+    ${field('cur', 'Currency symbol', '', 'required maxlength="5"')}${pick('dec', 'Decimals', [[2, '3.50'], [0, '350 (no decimals)']])}${field('cur2', 'Second currency', 'Optional. Shows the total in another currency too', 'maxlength="5"')}${field('rate', 'Second currency rate', 'How much of it equals 1 of the main currency', 'inputmode="decimal"')}</div><div>
+    ${field('tax', 'Tax %', 'Leave empty for no tax', 'inputmode="decimal"')}${tick('taxIn', 'Menu prices already include tax')}<br>
+    ${field('pin', 'Manager PIN', 'Asked for voids, free items, discounts, Menu, Reports and Settings. Leave empty to turn off', 'type="password" inputmode="numeric" autocomplete="new-password"')}</div></div>`),
+  screen: () => form(`<p class="mute">Changes how the Sell screen looks on this device.</p><div class="two"><div>
+    ${pick('cols', 'Columns on tablet or computer', [[0, 'Automatic'], ...count(2, 10)], 'How many item buttons sit side by side')}${pick('colsPhone', 'Columns on a phone', count(1, 4))}${pick('size', 'Button size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div><div>
+    ${pick('side', 'Order panel', [['right', 'On the right'], ['left', 'On the left']])}${pick('theme', 'Colour', Object.entries(THEMES).map(([k, v]) => [k, v[0]]))}${tick('icons', 'Show icons on buttons')}${tick('prices', 'Show prices on buttons')}</div></div>`),
+  cats: () => `<div class="row"><p class="mute sp">This is the order they appear on the Sell screen.</p><button class="go" data-a="catEdit" data-v="">Add category</button></div><br><div class="box">${allCats().length ? `<table>${allCats().map(c => `<tr><td><span class="dot" style="background:${esc(c.color)}">${esc(c.icon)}</span> <b>${esc(c.name)}</b></td><td class="mute">${items.filter(i => i.cat === c.name).length} items</td><td class="num"><button data-a="catUp" data-v="${esc(c.name)}" aria-label="Move ${esc(c.name)} up">↑</button> <button data-a="catDown" data-v="${esc(c.name)}" aria-label="Move ${esc(c.name)} down">↓</button> <button data-a="catEdit" data-v="${esc(c.name)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">No categories yet.</p>'}</div>`,
+  addons: () => `<div class="row"><p class="mute sp">Make a group once, such as Milk or Syrup, and use it on many items.</p><button class="go" data-a="addonEdit" data-v="">Add a group</button></div><br><div class="box">${S.addons.length ? `<table>${S.addons.map(g => `<tr><td><b>${esc(g.name)}</b><div class="mute">${g.opts.map(o => `${esc(o.name)} +${fmt(o.price)}`).join(', ')}</div><div class="mute">For: ${esc([...g.cats, ...items.filter(i => g.items.includes(i.id)).map(i => i.name)].join(', ') || 'nothing yet')}</div></td><td>${g.one ? 'Choose one' : 'Choose any'}${g.must ? ', required' : ''}</td><td class="num"><button data-a="addonEdit" data-v="${esc(g.id)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">No add-ons yet. Add your first group.</p>'}</div>`,
+  quick: () => form(`<p class="mute">The buttons that save you typing. One per line.</p><div class="two">${listBox('voidWhy', 'Void reasons', 'Shown when you cancel something', S.voidWhy)}${listBox('compWhy', 'Complimentary reasons', 'Shown when you give something free', S.compWhy)}${listBox('discs', 'Discounts in %', 'Numbers only', S.discs)}${listBox('notes', 'Cash notes', 'Amounts customers often hand you', S.notes.map(plain))}</div>`),
+  backup: () => `<p class="mute">Your menu, settings and sales are stored only on this device, in this browser. Download a backup often and keep it somewhere else.</p><div class="row"><button data-a="backup">Download backup</button><button data-a="restore">Restore a backup</button></div>`
 };
 
 /* ---------- reports ---------- */
@@ -292,7 +332,7 @@ async function removeLine(l, qty) {
   let v = null;
   if (l.saved) {
     if (!(await manager())) return;
-    const r = await ask(`Void ${l.name}`, (qty ? '' : qtyField(l.qty)) + reasonField(VOID_WHY), d => ({ reason: reasonOf(d), qty: qty || qtyOf(d, l.qty) }), 'Void');
+    const r = await ask(`Void ${l.name}`, (qty ? '' : qtyField(l.qty)) + reasonField(S.voidWhy), d => ({ reason: reasonOf(d), qty: qty || qtyOf(d, l.qty) }), 'Void');
     if (!r) return;
     qty = r.qty;
     v = voidRec(`${qty} × ${lineName(l)}${cart.name ? ` (${cart.name})` : ''}`, l.price * qty, r.reason);
@@ -315,6 +355,27 @@ async function storeEdit(voids = []) {
   await write(s => { voids.forEach(v => s('voids').put(v)); s('kv').put(tickets, 'tickets'); s('kv').put(cart, 'cart'); });
 }
 
+async function saveSet(change, nextItems = items) {
+  const next = { ...S, ...change };
+  await write(s => { s('kv').put(next, 'settings'); s('kv').put(nextItems, 'items'); });
+  S = next; items = nextItems;
+  await draw();
+}
+function moveCat(name, by) {
+  const l = allCats(), a = l.findIndex(c => c.name === name), b = a + by;
+  if (!l[b]) return;
+  [l[a], l[b]] = [l[b], l[a]];
+  return saveSet({ cats: l });
+}
+function moveItem(id, by) { // swaps with the next item of the same category
+  const l = [...items], a = l.findIndex(i => i.id === id);
+  let b = a + by;
+  while (l[b] && l[b].cat !== l[a].cat) b += by;
+  if (!l[b]) return;
+  [l[a], l[b]] = [l[b], l[a]];
+  return saveSet({}, l);
+}
+
 const A = {
   async tab(v) {
     if (v === tab) return;
@@ -326,9 +387,15 @@ const A = {
   async add(id) {
     const i = items.find(x => x.id === id);
     let opts = [], note = '';
-    if (i.opts.length) {
-      const r = await ask(i.name, i.opts.map((o, k) => `<label class="chk"><input type="checkbox" name="o" value="${k}"><span class="sp">${esc(o.name)}</span><span>+${fmt(o.price)}</span></label>`).join('') + '<br><label>Note<input name="note" maxlength="80" autocomplete="off"></label>',
-        d => ({ o: d.getAll('o').map(k => i.opts[k]), note: d.get('note').trim() }), 'Add');
+    const groups = [...(i.opts.length ? [{ name: 'Sizes and extras', opts: i.opts }] : []), ...addonsFor(i)];
+    if (groups.length) {
+      const opt = (g, k, v, name, extra, on) => `<label class="chk"><input type="${g.one ? 'radio' : 'checkbox'}" name="g${k}" value="${v}" ${on ? 'checked' : ''}><span class="sp">${esc(name)}</span><span>${extra}</span></label>`;
+      const r = await ask(i.name, groups.map((g, k) => `<fieldset><legend>${esc(g.name)}${g.must ? ' (required)' : ''}</legend>${g.one && !g.must ? opt(g, k, '', 'None', '', true) : ''}${g.opts.map((o, n) => opt(g, k, n, o.name, o.price ? '+' + fmt(o.price) : '')).join('')}</fieldset>`).join('') + '<label>Note<input name="note" maxlength="80" autocomplete="off"></label>',
+        d => ({ note: d.get('note').trim(), o: groups.flatMap((g, k) => {
+          const got = d.getAll('g' + k).filter(v => v !== '');
+          if (g.must && !got.length) throw `Choose: ${g.name}`;
+          return got.map(v => g.opts[v]);
+        }) }), 'Add');
       if (!r) return;
       opts = r.o; note = r.note;
     }
@@ -357,7 +424,7 @@ const A = {
     const l = lineOf(id);
     if (l.comp) { l.comp = ''; return changed(); }
     if (!(await manager())) return;
-    const r = await ask(`Give ${l.name} free`, qtyField(l.qty) + reasonField(COMP_WHY), d => ({ reason: reasonOf(d), qty: qtyOf(d, l.qty) }), 'Make it free');
+    const r = await ask(`Give ${l.name} free`, qtyField(l.qty) + reasonField(S.compWhy), d => ({ reason: reasonOf(d), qty: qtyOf(d, l.qty) }), 'Make it free');
     if (!r) return;
     if (r.qty < l.qty) { l.qty -= r.qty; cart.lines.splice(cart.lines.indexOf(l) + 1, 0, { ...l, id: uid(), qty: r.qty, comp: r.reason }); }
     else l.comp = r.reason;
@@ -365,13 +432,13 @@ const A = {
   },
   async compAll() {
     if (!(await manager())) return;
-    const r = await ask('Give the whole order free', reasonField(COMP_WHY), d => ({ reason: reasonOf(d) }), 'Make it free');
+    const r = await ask('Give the whole order free', reasonField(S.compWhy), d => ({ reason: reasonOf(d) }), 'Make it free');
     if (r) { cart.lines.forEach(l => { l.comp = l.comp || r.reason; }); await changed(); }
   },
   async disc() {
     if (!(await manager())) return;
     const d0 = cart.disc;
-    const r = await ask('Discount', `<div class="chips">${[5, 10, 15, 20, 50].map(p => `<button type="button" data-to="v" data-fill="${p}%">${p}%</button>`).join('')}</div><label>Discount<small>Type 10% or an amount such as 1.50. Empty removes it</small><input name="v" autocomplete="off" value="${d0 ? (d0.pct ? d0.pct + '%' : plain(d0.amt)) : ''}"></label>`, d => {
+    const r = await ask('Discount', `<div class="chips">${S.discs.map(p => `<button type="button" data-to="v" data-fill="${p}%">${p}%</button>`).join('')}</div><label>Discount<small>Type 10% or an amount such as 1.50. Empty removes it</small><input name="v" autocomplete="off" value="${d0 ? (d0.pct ? d0.pct + '%' : plain(d0.amt)) : ''}"></label>`, d => {
       const v = d.get('v').trim();
       if (!v) return { x: null };
       if (v.endsWith('%')) { const p = Number(v.slice(0, -1).replace(',', '.')); if (!(p > 0 && p <= 100)) throw 'Enter a percentage from 1 to 100'; return { x: { pct: p } }; }
@@ -383,7 +450,7 @@ const A = {
     const saved = cart.lines.filter(l => l.saved);
     if (saved.length) {
       if (!(await manager())) return;
-      const r = await ask('Void this open order', reasonField(VOID_WHY), d => ({ reason: reasonOf(d) }), 'Void order');
+      const r = await ask('Void this open order', reasonField(S.voidWhy), d => ({ reason: reasonOf(d) }), 'Void order');
       if (!r) return;
       const v = saved.map(l => voidRec(`${l.qty} × ${lineName(l)} (${cart.name})`, l.price * l.qty, r.reason));
       cart.lines = [];
@@ -418,7 +485,7 @@ const A = {
     let r;
     if (due === 0) r = (await confirmBox('Nothing to pay', 'Finish this free order?', 'Finish')) && { pay: [], received: 0, change: 0 };
     else {
-      const notes = [...new Set([due, ...[500, 1000, 2000, 5000, 10000].filter(n => S.dec && n > due)])].slice(0, 5);
+      const notes = [...new Set([due, ...S.notes.filter(n => n > due)])].slice(0, 8);
       r = await ask('Payment', `<p class="due">${fmt(due)}</p>${fmt2(due) ? `<p class="mute">${esc(fmt2(due))}</p>` : ''}
         <div class="seg"><label><input type="radio" name="m" value="cash" checked>Cash</label><label><input type="radio" name="m" value="card">Card</label><label><input type="radio" name="m" value="split">Cash + card</label></div>
         <div id="cashBox"><div class="chips">${notes.map(n => `<button type="button" data-to="c" data-fill="${plain(n)}">${n === due ? 'Exact' : fmt(n)}</button>`).join('')}</div><label><span id="cl">Cash received</span><input name="c" inputmode="decimal" autocomplete="off" value="${plain(due)}"></label></div><p id="ch" style="font-weight:600;font-size:1.2rem;margin:0" aria-live="polite"></p>`,
@@ -465,7 +532,7 @@ const A = {
       if (!shift && !(await openDay())) return;
       const cash = paid(o, 'cash'), card = paid(o, 'card');
       const give = [cash && `${fmt(cash)} in cash`, card && `${fmt(card)} on the card machine`].filter(Boolean).join(' and ');
-      const r = await ask(`Void order ${o.id}`, `<p>${give ? `Give back ${give}.` : 'This order was free.'} The order stays in the list, marked as voided.</p>${reasonField(VOID_WHY)}`, d => ({ reason: reasonOf(d) }), 'Void order');
+      const r = await ask(`Void order ${o.id}`, `<p>${give ? `Give back ${give}.` : 'This order was free.'} The order stays in the list, marked as voided.</p>${reasonField(S.voidWhy)}`, d => ({ reason: reasonOf(d) }), 'Void order');
       if (!r) return;
       o.void = { at: Date.now(), reason: r.reason };
       await write(s => { s('orders').put(o); s('voids').put(voidRec(`Order ${o.id}`, o.t.total, r.reason, cash)); });
@@ -477,17 +544,13 @@ const A = {
     let del = false;
     const r = await ask(id ? 'Edit item' : 'Add item', `<label>Name<input name="name" value="${esc(i.name)}" maxlength="40" autocomplete="off" ${id ? '' : 'autofocus'}></label>
       <label>Price<input name="price" inputmode="decimal" autocomplete="off" value="${i.price === null ? '' : plain(i.price)}"></label>
-      <label>Category<small>Pick one or type a new one</small><input name="cat" list="cl0" maxlength="30" autocomplete="off" value="${esc(i.cat)}"><datalist id="cl0">${cats().map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
-      <label>Sizes and extras<small>One per line with the added price, e.g. Large 1.00</small><textarea name="opts" rows="3">${esc(i.opts.map(o => `${o.name} ${plain(o.price)}`).join('\n'))}</textarea></label>
+      <label>Category<small>Pick one or type a new one</small><input name="cat" list="cl0" maxlength="30" autocomplete="off" value="${esc(i.cat)}"><datalist id="cl0">${allCats().map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></label>
+      <label>Sizes and extras<small>Only for this item. One per line with the added price, e.g. Large 1.00. For shared ones use Settings, Add-ons</small><textarea name="opts" rows="3">${optsText(i.opts)}</textarea></label>${iconField(i.icon)}
       <label class="chk"><input type="checkbox" name="on" ${i.on ? 'checked' : ''}>Show on the Sell screen</label>${id ? '<button type="button" class="bad" id="del">Delete item</button>' : ''}`, d => {
       const name = d.get('name').trim(), c = d.get('cat').trim(), price = money(d.get('price'));
       if (!name) throw 'Enter a name'; if (price === null) throw 'Enter a price'; if (!c) throw 'Enter a category';
-      const opts = d.get('opts').split('\n').map(x => x.trim()).filter(Boolean).map(x => {
-        const m = x.match(/^(.+?)\s+\+?([\d.,]+)$/), p = m ? money(m[2]) : 0;
-        if (p === null) throw `Check the price in "${x}"`;
-        return { name: m ? m[1] : x, price: p };
-      });
-      return { id: i.id, name, cat: c, price, opts, on: !!d.get('on') };
+      const opts = parseOpts(d.get('opts'));
+      return { id: i.id, name, cat: c, price, opts, icon: d.get('icon').trim(), on: !!d.get('on') };
     }, 'Save', f => { const b = f.querySelector('#del'); if (b) b.onclick = () => { del = true; $('#dlg').close(); }; });
     let next;
     if (del) { if (!(await confirmBox(`Delete ${i.name}?`, 'Past orders keep it. To hide it for a while, edit it and turn off "Show on the Sell screen".', 'Delete'))) return; next = items.filter(x => x.id !== id); }
@@ -495,6 +558,45 @@ const A = {
     else return;
     await write(s => s('kv').put(next, 'items'));
     items = next; await draw();
+  },
+  up(id) { return moveItem(id, -1); },
+  down(id) { return moveItem(id, 1); },
+  setTab(v) { setTab = v; return draw(); },
+  catUp(n) { return moveCat(n, -1); },
+  catDown(n) { return moveCat(n, 1); },
+  async catEdit(name) {
+    const list = allCats(), c = list.find(x => x.name === name) || { name: '', icon: '', color: COLORS[list.length % COLORS.length] };
+    const used = items.some(i => i.cat === name);
+    let del = false;
+    const r = await ask(name ? 'Edit category' : 'Add category', `<label>Name<input name="name" maxlength="30" autocomplete="off" value="${esc(c.name)}"></label>
+      <fieldset><legend>Colour</legend><div class="chips">${COLORS.map(x => `<label class="sw" style="background:${x}"><input type="radio" name="color" value="${x}" aria-label="Colour ${COLORS.indexOf(x) + 1}" ${x === c.color ? 'checked' : ''}></label>`).join('')}</div></fieldset>${iconField(c.icon)}
+      ${name && !used ? '<button type="button" class="bad" id="del">Delete category</button>' : ''}`, d => {
+      const n = d.get('name').trim();
+      if (!n) throw 'Enter a name';
+      if (n !== name && list.some(x => x.name === n)) throw 'You already have a category with this name';
+      return { name: n, color: d.get('color') || c.color, icon: d.get('icon').trim() };
+    }, 'Save', f => { const b = f.querySelector('#del'); if (b) b.onclick = () => { del = true; $('#dlg').close(); }; });
+    if (!r && !del) return;
+    const next = del ? list.filter(x => x.name !== name) : name ? list.map(x => (x.name === name ? r : x)) : [...list, r];
+    const addons = S.addons.map(g => ({ ...g, cats: g.cats.flatMap(x => (x !== name ? [x] : del ? [] : [r.name])) }));
+    await saveSet({ cats: next, addons }, r && name ? items.map(i => (i.cat === name ? { ...i, cat: r.name } : i)) : items);
+  },
+  async addonEdit(id) {
+    const g = S.addons.find(x => x.id === id) || { id: uid(), name: '', opts: [], one: false, must: false, cats: [], items: [] };
+    let del = false;
+    const r = await ask(id ? 'Edit add-on group' : 'Add an add-on group', `<label>Group name<small>For example Milk, Syrup or Extra shots</small><input name="name" maxlength="40" autocomplete="off" value="${esc(g.name)}"></label>
+      <label>Choices<small>One per line with the added price, e.g. Oat milk 0.75. No price means free</small><textarea name="opts" rows="4">${optsText(g.opts)}</textarea></label>
+      <label>The customer can<select name="one"><option value="">Choose any number</option><option value="1" ${g.one ? 'selected' : ''}>Choose only one</option></select></label>
+      <label class="chk"><input type="checkbox" name="must" ${g.must ? 'checked' : ''}>Must choose before adding to the order</label>
+      <fieldset><legend>Use it on</legend>${cats().map(c => `<label class="chk"><input type="checkbox" name="cats" value="${esc(c)}" ${g.cats.includes(c) ? 'checked' : ''}>Everything in ${esc(c)}</label><details ${items.some(i => i.cat === c && g.items.includes(i.id)) ? 'open' : ''}><summary>Or only some ${esc(c)}</summary>${items.filter(i => i.cat === c).map(i => `<label class="chk"><input type="checkbox" name="items" value="${esc(i.id)}" ${g.items.includes(i.id) ? 'checked' : ''}>${esc(i.name)}</label>`).join('')}</details>`).join('')}</fieldset>
+      ${id ? '<button type="button" class="bad" id="del">Delete group</button>' : ''}`, d => {
+      const name = d.get('name').trim(), opts = parseOpts(d.get('opts'));
+      if (!name) throw 'Enter a group name';
+      if (!opts.length) throw 'Enter at least one choice';
+      return { id: g.id, name, opts, one: !!d.get('one'), must: !!d.get('must'), cats: d.getAll('cats'), items: d.getAll('items') };
+    }, 'Save', f => { const b = f.querySelector('#del'); if (b) b.onclick = () => { del = true; $('#dlg').close(); }; });
+    if (del) { if (await confirmBox(`Delete ${g.name}?`, 'Past orders keep it.', 'Delete')) await saveSet({ addons: S.addons.filter(x => x.id !== id) }); return; }
+    if (r) await saveSet({ addons: id ? S.addons.map(x => (x.id === id ? r : x)) : [...S.addons, r] });
   },
   async openDay() { if (await openDay()) await draw(); },
   async move() {
@@ -568,13 +670,26 @@ document.addEventListener('change', guard(async e => {
 }));
 document.addEventListener('submit', e => { if (e.target.id === 'setForm') { e.preventDefault(); saveSettings(e); } });
 const saveSettings = guard(async e => {
-  const d = new FormData(e.target), g = k => d.get(k).trim(), n = k => Number(g(k).replace(',', '.') || 0), err = m => { e.target.querySelector('.err').textContent = m; };
-  if (!g('shop') || !g('cur')) return err('Shop name and currency are required');
-  if (!(n('tax') >= 0 && n('tax') <= 100)) return err('Tax must be from 0 to 100');
-  if (!(n('rate') >= 0)) return err('The second currency rate must be a number');
-  const next = { shop: g('shop'), info: g('info'), footer: g('footer'), cur: g('cur'), cur2: g('cur2'), pin: g('pin'), dec: +g('dec'), paper: +g('paper'), tax: n('tax'), rate: n('rate'), taxIn: !!d.get('taxIn') };
-  await write(s => s('kv').put(next, 'settings'));
-  S = next; await draw(); toast('Settings saved');
+  // Each settings page sends only its own fields; the rest stay as they are.
+  const d = new FormData(e.target), next = { ...S }, err = m => { e.target.querySelector('.err').textContent = m; };
+  const lines = v => [...new Set(v.split('\n').map(x => x.trim()).filter(Boolean))];
+  for (const [k, raw] of d) {
+    const v = raw.trim();
+    if (k.startsWith('has_')) next[k.slice(4)] = d.has(k.slice(4));
+    else if (k in next && typeof DEFAULTS[k] === 'boolean') continue;
+    else if (typeof DEFAULTS[k] === 'number') next[k] = Number(v.replace(',', '.') || 0);
+    else if (k === 'voidWhy' || k === 'compWhy') next[k] = lines(v);
+    else if (k === 'discs') next[k] = lines(v).map(x => Number(x.replace('%', '').replace(',', '.')));
+    else if (k === 'notes') next[k] = lines(v).map(money);
+    else next[k] = v;
+  }
+  if (!next.shop || !next.cur) return err('Shop name and currency are required');
+  if (!(next.tax >= 0 && next.tax <= 100)) return err('Tax must be from 0 to 100');
+  if (!(next.rate >= 0)) return err('The second currency rate must be a number');
+  if (next.discs.some(x => !(x > 0 && x <= 100))) return err('Discounts must be numbers from 1 to 100');
+  if (next.notes.some(x => !x)) return err('Cash notes must be amounts such as 20');
+  await saveSet(next);
+  toast('Settings saved');
 });
 
 async function start() {
