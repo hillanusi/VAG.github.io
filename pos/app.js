@@ -150,9 +150,10 @@ async function draw() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
   const html = await SCREENS[tab]();
   if (id !== drawId) return;
-  const g = $('.grid')?.scrollTop || 0, ls = $('.lines')?.scrollTop || 0;
+  const g = $('.left .grid')?.scrollTop || 0, ls = $('.lines')?.scrollTop || 0;
   $('#main').innerHTML = html;
-  if ($('.grid')) { $('.grid').scrollTop = g; $('.lines').scrollTop = ls; }
+  if ($('.left .grid')) $('.left .grid').scrollTop = g;
+  if ($('.lines')) $('.lines').scrollTop = ls;
 }
 // Every category in the owner's order, then any the owner has not arranged yet.
 const allCats = () => {
@@ -160,6 +161,7 @@ const allCats = () => {
   return [...S.cats, ...[...new Set(items.map(i => i.cat))].filter(n => !known.includes(n)).map((name, k) => ({ name, icon: '', color: COLORS[(known.length + k) % COLORS.length] }))];
 };
 const cats = () => allCats().map(c => c.name).filter(n => items.some(i => i.cat === n));
+const catNames = () => allCats().map(c => c.name); // new, still empty ones included
 const colorOf = n => allCats().find(c => c.name === n)?.color || COLORS[0];
 const iconOf = i => i.icon || allCats().find(c => c.name === i.cat)?.icon || '';
 const addonsFor = i => S.addons.filter(g => (!g.cats.length && !g.items.length) || g.cats.includes(i.cat) || g.items.includes(i.id));
@@ -203,12 +205,12 @@ const lineName = l => l.name + (l.opts?.length ? ' + ' + l.opts.join(', ') : '')
 
 const SCREENS = {
   sell() {
-    if (cat !== ADDONS && !cats().includes(cat)) cat = cats()[0] || '';
+    if (cat !== ADDONS && !catNames().includes(cat)) cat = cats()[0] || catNames()[0] || '';
     const show = items.filter(i => i.on && i.cat === cat);
     const t = totals(cart), n = sum(cart.lines, l => l.qty), none = !n;
     return `<div class="sell ${S.side === 'left' ? 'flip' : ''}"><section class="left">
-      <div class="cats">${cats().map(c => `<button data-a="cat" data-v="${esc(c)}" class="${c === cat ? 'on' : ''}">${S.icons ? esc(allCats().find(x => x.name === c).icon) + ' ' : ''}${esc(c)}</button>`).join('')}<button data-a="cat" data-v="${ADDONS}" class="${cat === ADDONS ? 'on' : ''}">＋ Add-ons</button></div>
-      ${cat === ADDONS ? addonSection() : `<div class="grid">${show.map(i => `<button class="item" style="--c:${esc(colorOf(i.cat))}" data-a="add" data-v="${esc(i.id)}">${S.icons && iconOf(i) ? `<i>${esc(iconOf(i))}</i>` : ''}<b>${esc(i.name)}</b>${S.prices ? `<span>${fmt(i.price)}</span>` : ''}</button>`).join('') || '<p class="empty">Nothing here yet. Add items in Menu.</p>'}</div>`}
+      <div class="cats">${catNames().map(c => `<button data-a="cat" data-v="${esc(c)}" class="${c === cat ? 'on' : ''}">${S.icons ? esc(allCats().find(x => x.name === c).icon) + ' ' : ''}${esc(c)}</button>`).join('')}<button data-a="cat" data-v="${ADDONS}" class="${cat === ADDONS ? 'on' : ''}">＋ Add-ons</button></div>
+      ${cat === ADDONS ? addonSection() : `<div class="grid">${show.map(i => `<button class="item" style="--c:${esc(colorOf(i.cat))}" data-a="add" data-v="${esc(i.id)}">${S.icons && iconOf(i) ? `<i>${esc(iconOf(i))}</i>` : ''}<b>${esc(i.name)}</b>${S.prices ? `<span>${fmt(i.price)}</span>` : ''}</button>`).join('') || `<p class="empty" style="grid-column:1/-1">Nothing here yet.<br><br><button class="go" data-a="addMany" data-v="${esc(cat)}">Add items</button></p>`}</div>`}
       <button id="showCart" class="go" data-a="cartUp">View order (${n}) · ${fmt(t.total)}</button>
     </section>
     <section class="cart ${cartUp ? 'up' : ''}">
@@ -249,12 +251,12 @@ const SCREENS = {
       </div><h3>Closed days</h3><div class="box">${closings.length ? `<table><tr><th>Closed</th><th class="num">Sales</th><th class="num">Expected cash</th><th class="num">Counted</th><th class="num">Difference</th><th></th></tr>${closings.map(z => `<tr><td>${time(z.closedAt)}</td><td class="num">${fmt(z.r.total)}</td><td class="num">${fmt(z.c.expected)}</td><td class="num">${fmt(z.counted)}</td><td class="num">${fmt(z.counted - z.c.expected)}</td><td class="num"><button data-a="printZ" data-v="${esc(z.id)}">Print</button></td></tr>`).join('')}</table>` : '<p class="empty">No closed days yet.</p>'}</div></div>`;
   },
   settings() {
-    const tabs = { shop: 'Shop', screen: 'Screen', cats: 'Categories', addons: 'Add-ons', quick: 'Quick buttons', backup: 'Backup' };
+    const tabs = { shop: 'Shop', screen: 'Screen', items: 'Items', cats: 'Categories', addons: 'Add-ons', quick: 'Quick buttons', backup: 'Backup' };
     return `<div class="page"><h2>Settings</h2><div class="chips sub">${Object.entries(tabs).map(([k, v]) => `<button data-a="setTab" data-v="${k}" class="${k === setTab ? 'on' : ''}">${v}</button>`).join('')}</div>${SETTINGS[setTab]()}</div>`;
   }
 };
 
-let setTab = 'shop';
+let setTab = 'shop', moving = ''; // moving: the item picked up on the Items page
 const field = (n, l, h = '', x = '') => `<label>${l}${h ? `<small>${h}</small>` : ''}<input name="${n}" value="${esc(S[n] || '')}" ${x}></label>`;
 const pick = (n, l, o, h = '') => `<label>${l}${h ? `<small>${h}</small>` : ''}<select name="${n}">${o.map(([v, t]) => `<option value="${v}" ${String(S[n]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
 const tick = (n, l) => `<input type="hidden" name="has_${n}"><label class="chk"><input type="checkbox" name="${n}" ${S[n] ? 'checked' : ''}>${l}</label>`;
@@ -270,6 +272,12 @@ const SETTINGS = {
   screen: () => form(`<p class="mute">Changes how the Sell screen looks on this device.</p><div class="two"><div>
     ${pick('cols', 'Columns on tablet or computer', [[0, 'Automatic'], ...count(2, 10)], 'How many item buttons sit side by side')}${pick('colsPhone', 'Columns on a phone', count(1, 4))}${pick('size', 'Button size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div><div>
     ${pick('side', 'Order panel', [['right', 'On the right'], ['left', 'On the left']])}${pick('theme', 'Colour', Object.entries(THEMES).map(([k, v]) => [k, v[0]]))}${tick('icons', 'Show icons on buttons')}${tick('prices', 'Show prices on buttons')}</div></div>`),
+  items: () => {
+    const m = items.find(i => i.id === moving);
+    return `<div class="row movebar">${m ? `<b class="sp">Moving ${esc(m.name)}. Tap where it should go.</b><button data-a="edit" data-v="${esc(m.id)}">Edit</button><button data-a="pickItem" data-v="${esc(m.id)}">Cancel</button>` : '<p class="mute sp">Tap an item, then tap the place where you want it. It can go to another category too.</p><button data-a="catEdit" data-v="">Add category</button>'}</div>
+    ${allCats().map(c => `<div class="row"><h3 class="sp">${esc(c.icon)} ${esc(c.name)}</h3><button class="go" data-a="addMany" data-v="${esc(c.name)}">Add items</button></div>
+      <div class="grid arrange">${items.filter(i => i.cat === c.name).map(i => `<button class="item ${i.id === moving ? 'moving' : ''}" style="--c:${esc(c.color)}" data-a="pickItem" data-v="${esc(i.id)}" aria-pressed="${i.id === moving}">${S.icons && iconOf(i) ? `<i>${esc(iconOf(i))}</i>` : ''}<b>${esc(i.name)}</b><span>${i.on ? fmt(i.price) : 'Hidden'}</span></button>`).join('')}${m ? `<button class="item slot" data-a="dropEnd" data-v="${esc(c.name)}">Put it here</button>` : items.some(i => i.cat === c.name) ? '' : '<p class="mute">No items yet.</p>'}</div>`).join('') || '<p class="empty">Add a category first.</p>'}`;
+  },
   cats: () => `<div class="row"><p class="mute sp">This is the order they appear on the Sell screen.</p><button class="go" data-a="catEdit" data-v="">Add category</button></div><br><div class="box">${allCats().length ? `<table>${allCats().map(c => `<tr><td><span class="dot" style="background:${esc(c.color)}">${esc(c.icon)}</span> <b>${esc(c.name)}</b></td><td class="mute">${items.filter(i => i.cat === c.name).length} items</td><td class="num"><button data-a="catUp" data-v="${esc(c.name)}" aria-label="Move ${esc(c.name)} up">↑</button> <button data-a="catDown" data-v="${esc(c.name)}" aria-label="Move ${esc(c.name)} down">↓</button> <button data-a="catEdit" data-v="${esc(c.name)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">No categories yet.</p>'}</div>`,
   addons: () => `<div class="row"><p class="mute sp">Make a group once, such as Milk or Syrup, and use it on many items.</p><button class="go" data-a="addonEdit" data-v="">Add a group</button></div><br><div class="box">${S.addons.length ? `<table>${S.addons.map(g => `<tr><td><b>${esc(g.name)}</b><div class="mute">${g.opts.map(o => `${esc(o.name)} +${fmt(o.price)}`).join(', ')}</div><div class="mute">For: ${esc([...g.cats, ...items.filter(i => g.items.includes(i.id)).map(i => i.name)].join(', ') || 'everything')}</div></td><td>${g.one ? 'Choose one' : 'Choose any'}${g.must ? ', required' : ''}</td><td class="num"><button data-a="addonEdit" data-v="${esc(g.id)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">No add-ons yet. Add your first group.</p>'}</div>`,
   quick: () => form(`<p class="mute">The buttons that save you typing. One per line.</p><div class="two">${listBox('voidWhy', 'Void reasons', 'Shown when you cancel something', S.voidWhy)}${listBox('compWhy', 'Complimentary reasons', 'Shown when you give something free', S.compWhy)}${listBox('discs', 'Discounts in %', 'Numbers only', S.discs)}${listBox('notes', 'Cash notes', 'Amounts customers often hand you', S.notes.map(plain))}</div>`),
@@ -409,7 +417,7 @@ const A = {
   async tab(v) {
     if (v === tab) return;
     if (['menu', 'reports', 'settings'].includes(v) && !['menu', 'reports', 'settings'].includes(tab) && !(await manager())) return;
-    tab = v; await draw(); $('#main').scrollTop = 0;
+    tab = v; moving = ''; await draw(); $('#main').scrollTop = 0;
   },
   cat(v) { cat = v; return draw().then(() => { const g = $('.left .grid, .addons'); if (g) g.scrollTop = 0; }); },
   cartUp() { cartUp = !cartUp; return draw(); },
@@ -598,12 +606,51 @@ const A = {
     if (del) { if (!(await confirmBox(`Delete ${i.name}?`, 'Past orders keep it. To hide it for a while, edit it and turn off "Show on the Sell screen".', 'Delete'))) return; next = items.filter(x => x.id !== id); }
     else if (r) next = id ? items.map(x => (x.id === id ? r : x)) : [...items, r];
     else return;
+    moving = '';
     await write(s => s('kv').put(next, 'items'));
     items = next; await draw();
   },
   up(id) { return moveItem(id, -1); },
   down(id) { return moveItem(id, 1); },
-  setTab(v) { setTab = v; return draw(); },
+  setTab(v) { setTab = v; moving = ''; return draw(); },
+  async pickItem(id) {
+    const m = items.find(i => i.id === moving);
+    if (!m || m.id === id) { moving = m ? '' : id; return draw(); }
+    const target = items.find(i => i.id === id);
+    // Moving forward lands after the tapped item, moving back lands before it: it takes that place.
+    const after = m.cat === target.cat && items.indexOf(m) < items.indexOf(target);
+    const l = items.filter(i => i !== m);
+    l.splice(l.indexOf(target) + (after ? 1 : 0), 0, { ...m, cat: target.cat });
+    moving = '';
+    await saveSet({}, l);
+  },
+  async dropEnd(c) {
+    const m = items.find(i => i.id === moving);
+    if (!m) return;
+    moving = '';
+    await saveSet({}, [...items.filter(i => i !== m), { ...m, cat: c }]);
+  },
+  async addMany(c) {
+    if (tab === 'sell' && !(await manager())) return;
+    const r = await ask('Add items', `<label>Category<select name="cat">${catNames().map(n => `<option ${n === c ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label>Items<small>One per line: the name, then the price</small><textarea name="list" rows="8" placeholder="Mocha 4.00&#10;Flat white 3.50&#10;Hot chocolate 3.75" autofocus></textarea></label>`, d => {
+      const to = d.get('cat'), lines = d.get('list').split('\n').map(x => x.trim()).filter(Boolean);
+      if (!lines.length) throw 'Write at least one item';
+      const have = new Set(items.filter(i => i.cat === to).map(i => i.name.toLowerCase()));
+      return lines.map(x => {
+        const m = x.match(/^(.+?)[\s,:=\-–]+([\d.,]+)$/), price = m && money(m[2]), name = m && m[1];
+        if (price == null) throw `Add a price after "${x}"`;
+        if (name.length > 40) throw `This name is too long: "${name}"`;
+        if (have.has(name.toLowerCase())) throw `"${name}" is already in ${to}`;
+        have.add(name.toLowerCase());
+        return { id: uid(), name, cat: to, price, on: true, opts: [], icon: '' };
+      });
+    }, 'Add all');
+    if (!r) return;
+    if (tab === 'sell') cat = r[0].cat;
+    await saveSet({}, [...items, ...r]);
+    toast(r.length === 1 ? '1 item added' : `${r.length} items added`);
+  },
   catUp(n) { return moveCat(n, -1); },
   catDown(n) { return moveCat(n, 1); },
   async catEdit(name) {
@@ -630,7 +677,7 @@ const A = {
       <label>Choices<small>One per line with the added price, e.g. Oat milk 0.75. No price means free</small><textarea name="opts" rows="4">${optsText(g.opts)}</textarea></label>
       <label>The customer can<select name="one"><option value="">Choose any number</option><option value="1" ${g.one ? 'selected' : ''}>Choose only one</option></select></label>
       <label class="chk"><input type="checkbox" name="must" ${g.must ? 'checked' : ''}>Always needs a choice (starts on the first one)</label>
-      <fieldset><legend>Use it on</legend><p class="mute">Tick nothing to use it on everything.</p>${cats().map(c => `<label class="chk"><input type="checkbox" name="cats" value="${esc(c)}" ${g.cats.includes(c) ? 'checked' : ''}>Everything in ${esc(c)}</label><details ${items.some(i => i.cat === c && g.items.includes(i.id)) ? 'open' : ''}><summary>Or only some ${esc(c)}</summary>${items.filter(i => i.cat === c).map(i => `<label class="chk"><input type="checkbox" name="items" value="${esc(i.id)}" ${g.items.includes(i.id) ? 'checked' : ''}>${esc(i.name)}</label>`).join('')}</details>`).join('')}</fieldset>
+      <fieldset><legend>Use it on</legend><p class="mute">Tick nothing to use it on everything.</p>${catNames().map(c => `<label class="chk"><input type="checkbox" name="cats" value="${esc(c)}" ${g.cats.includes(c) ? 'checked' : ''}>Everything in ${esc(c)}</label><details ${items.some(i => i.cat === c && g.items.includes(i.id)) ? 'open' : ''}><summary>Or only some ${esc(c)}</summary>${items.filter(i => i.cat === c).map(i => `<label class="chk"><input type="checkbox" name="items" value="${esc(i.id)}" ${g.items.includes(i.id) ? 'checked' : ''}>${esc(i.name)}</label>`).join('')}</details>`).join('')}</fieldset>
       ${id ? '<button type="button" class="bad" id="del">Delete group</button>' : ''}`, d => {
       const name = d.get('name').trim(), opts = parseOpts(d.get('opts'));
       if (!name) throw 'Enter a group name';

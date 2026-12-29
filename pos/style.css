@@ -62,6 +62,10 @@ h2{margin:0 0 12px;font-size:1.35rem}h3{margin:22px 0 8px;font-size:1.05rem}
 .paid strong{font-size:2.2rem;font-variant-numeric:tabular-nums}
 input.cash{font-size:1.6rem;min-height:58px}
 #ch{font-weight:600;font-size:1.3rem;margin:10px 0 0;min-height:1.4em}
+.arrange{padding:0 0 10px;overflow:visible}
+.item.moving{outline:4px solid var(--go);outline-offset:-4px}
+.item.slot{background:none;border:2px dashed var(--mute);align-items:center;justify-content:center;color:var(--mute)}
+.movebar{position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2;min-height:60px}
 /* lists */
 .box{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow-x:auto}
 table{border-collapse:collapse;width:100%}
