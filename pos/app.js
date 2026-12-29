@@ -53,7 +53,7 @@ function getKv(k) {
 }
 
 /* ---------- state ---------- */
-const DEFAULTS = { shop: 'My Coffee Shop', info: '', footer: 'Thank you, see you soon!', cur: '$', dec: 2, tax: 0, taxIn: true, cur2: '', rate: 0, pin: '', paper: 80,
+const DEFAULTS = { shop: 'My Coffee Shop', info: '', footer: 'Thank you, see you soon!', cur: '$', dec: 2, tax: 0, taxIn: true, cur2: '', rate: 0, pin: '', paper: 80, autoPrint: true,
   cols: 0, colsPhone: 3, size: 'm', icons: true, prices: true, side: 'right', theme: 'green',
   cats: [], addons: [], compWhy: ['Regular customer', 'Staff', 'Owner', 'Apology'], voidWhy: ['Wrong order', 'Customer changed mind', 'Quality problem', 'Test'],
   discs: [5, 10, 15, 20, 50], notes: [500, 1000, 2000, 5000, 10000] };
@@ -68,7 +68,8 @@ const COLORS = ['#f6dcc3', '#cfe5f2', '#f7e8a9', '#d5e8c8', '#ecd6e8', '#d9dcf3'
 
 let S = { ...DEFAULTS }, items = [], tickets = [], shift = null;
 let tab = 'sell', cat = '', cartUp = false;
-let sel = '', cleared = null; // the line showing its add-ons, and the last cleared order
+let sel = '', cleared = null, lastPaid = null; // the line that add-ons go to, the last cleared order, the last sale
+const ADDONS = '+addons'; // the Add-ons section, next to the categories
 const blank = () => ({ id: uid(), name: '', lines: [], disc: null });
 let cart = blank();
 
@@ -99,9 +100,9 @@ function totals(o) {
 
 /* ---------- small UI helpers ---------- */
 let toastT;
-function toast(m) {
+function toast(m, ms = 2600) {
   $('#toast').textContent = m; $('#toast').classList.add('on');
-  clearTimeout(toastT); toastT = setTimeout(() => $('#toast').classList.remove('on'), 2600);
+  clearTimeout(toastT); toastT = setTimeout(() => $('#toast').classList.remove('on'), ms);
 }
 const time = t => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -161,7 +162,7 @@ const allCats = () => {
 const cats = () => allCats().map(c => c.name).filter(n => items.some(i => i.cat === n));
 const colorOf = n => allCats().find(c => c.name === n)?.color || COLORS[0];
 const iconOf = i => i.icon || allCats().find(c => c.name === i.cat)?.icon || '';
-const addonsFor = i => S.addons.filter(g => g.cats.includes(i.cat) || g.items.includes(i.id));
+const addonsFor = i => S.addons.filter(g => (!g.cats.length && !g.items.length) || g.cats.includes(i.cat) || g.items.includes(i.id));
 const groupsOf = i => (i ? [...(i.opts.length ? [{ id: 'own', name: 'Sizes and extras', opts: i.opts }] : []), ...addonsFor(i)] : []);
 const lineGroups = l => (l && !l.saved ? groupsOf(items.find(i => i.id === l.item)) : []);
 // Lines made before add-ons became buttons only know the names of their choices.
@@ -169,10 +170,18 @@ const picksOf = l => l.picks || l.opts.map(n => {
   for (const g of lineGroups(l)) { const o = g.opts.find(x => x.name === n); if (o) return { g: g.id, ...o }; }
   return { g: '', name: n, price: 0 };
 });
-const addonButtons = l => lineGroups(l).map(g => `<div class="ao"><span class="mute">${esc(g.name)}</span>${g.opts.map((o, k) => {
-  const on = picksOf(l).some(p => p.g === g.id && p.name === o.name);
-  return `<button data-a="opt" data-v="${esc(`${l.id}|${g.id}|${k}`)}" aria-pressed="${on}" class="${on ? 'on' : ''}">${esc(o.name)}${o.price ? ` +${num(o.price)}` : ''}</button>`;
-}).join('')}</div>`).join('');
+const activeLine = () => cart.lines.find(l => l.id === sel) || cart.lines.at(-1);
+function addonSection() {
+  const l = activeLine(), say = t => `<p class="empty">${t}</p>`;
+  if (!l) return say('Tap a drink or snack first, then choose its add-ons here.');
+  if (l.saved) return say(`${esc(l.name)} is already saved in this open order. Tap + on it to add another one.`);
+  const gs = lineGroups(l), picks = picksOf(l);
+  if (!gs.length) return say(`${esc(l.name)} has no add-ons. You can add some in Settings, Add-ons.`);
+  return `<div class="addons"><h2>${esc(lineName(l))}</h2>${gs.map(g => `<h3>${esc(g.name)}</h3><div class="grid">${g.opts.map((o, k) => {
+    const on = picks.some(p => p.g === g.id && p.name === o.name);
+    return `<button class="item ${on ? 'on' : ''}" data-a="opt" data-v="${esc(`${l.id}|${g.id}|${k}`)}" aria-pressed="${on}"><b>${on ? '✓ ' : ''}${esc(o.name)}</b><span>${o.price ? '+' + fmt(o.price) : 'Free'}</span></button>`;
+  }).join('')}</div>`).join('')}</div>`;
+}
 // "Large 1.00" on each line -> [{ name: 'Large', price: 100 }]
 const parseOpts = text => text.split('\n').map(x => x.trim()).filter(Boolean).map(x => {
   const m = x.match(/^(.+?)\s+\+?([\d.,]+)$/), p = m ? money(m[2]) : 0;
@@ -194,26 +203,25 @@ const lineName = l => l.name + (l.opts?.length ? ' + ' + l.opts.join(', ') : '')
 
 const SCREENS = {
   sell() {
-    if (cat && !cats().includes(cat)) cat = '';
-    const show = (cat ? [cat] : cats()).flatMap(c => items.filter(i => i.on && i.cat === c));
+    if (cat !== ADDONS && !cats().includes(cat)) cat = cats()[0] || '';
+    const show = items.filter(i => i.on && i.cat === cat);
     const t = totals(cart), n = sum(cart.lines, l => l.qty), none = !n;
     return `<div class="sell ${S.side === 'left' ? 'flip' : ''}"><section class="left">
-      <div class="cats"><button data-a="cat" data-v="" class="${cat ? '' : 'on'}">All</button>${cats().map(c => `<button data-a="cat" data-v="${esc(c)}" class="${c === cat ? 'on' : ''}">${S.icons ? esc(allCats().find(x => x.name === c).icon) + ' ' : ''}${esc(c)}</button>`).join('')}</div>
-      <div class="grid">${show.map(i => `<button class="item" style="--c:${esc(colorOf(i.cat))}" data-a="add" data-v="${esc(i.id)}">${S.icons && iconOf(i) ? `<i>${esc(iconOf(i))}</i>` : ''}<b>${esc(i.name)}</b>${S.prices ? `<span>${fmt(i.price)}</span>` : ''}</button>`).join('') || '<p class="empty">Nothing here yet. Add items in Menu.</p>'}</div>
-      ${lineGroups(lineOf(sel)).length ? `<div id="phoneOpts"><b>${esc(lineName(lineOf(sel)))}</b>${addonButtons(lineOf(sel))}</div>` : ''}
+      <div class="cats">${cats().map(c => `<button data-a="cat" data-v="${esc(c)}" class="${c === cat ? 'on' : ''}">${S.icons ? esc(allCats().find(x => x.name === c).icon) + ' ' : ''}${esc(c)}</button>`).join('')}<button data-a="cat" data-v="${ADDONS}" class="${cat === ADDONS ? 'on' : ''}">＋ Add-ons</button></div>
+      ${cat === ADDONS ? addonSection() : `<div class="grid">${show.map(i => `<button class="item" style="--c:${esc(colorOf(i.cat))}" data-a="add" data-v="${esc(i.id)}">${S.icons && iconOf(i) ? `<i>${esc(iconOf(i))}</i>` : ''}<b>${esc(i.name)}</b>${S.prices ? `<span>${fmt(i.price)}</span>` : ''}</button>`).join('') || '<p class="empty">Nothing here yet. Add items in Menu.</p>'}</div>`}
       <button id="showCart" class="go" data-a="cartUp">View order (${n}) · ${fmt(t.total)}</button>
     </section>
     <section class="cart ${cartUp ? 'up' : ''}">
       <div class="row"><button id="hideCart" data-a="cartUp">Back</button><b class="sp">${cart.name ? esc(cart.name) : 'New order'}</b><button data-a="clear" ${none ? 'disabled' : ''}>${cart.lines.some(l => l.saved) ? 'Void order' : 'Clear'}</button></div>
-      <div class="lines">${cart.lines.map(l => `<div class="ln ${l.id === sel ? 'sel' : ''}"><div class="t"><span>${l.qty} × ${esc(lineName(l))}</span><span class="num">${fmt(l.comp ? 0 : l.price * l.qty)}</span></div>
+      <div class="lines">${cart.lines.map(l => `<div class="ln ${l === activeLine() ? 'sel' : ''}"><div class="t"><span>${l.qty} × ${esc(lineName(l))}</span><span class="num">${fmt(l.comp ? 0 : l.price * l.qty)}</span></div>
         ${l.note ? `<div class="mute">${esc(l.note)}</div>` : ''}${l.comp ? `<div class="tag">Complimentary: ${esc(l.comp)}</div>` : ''}
-        <div class="row"><button data-a="less" data-v="${l.id}" aria-label="One less">−</button><button data-a="more" data-v="${l.id}" aria-label="One more" ${l.comp ? 'disabled' : ''}>+</button><button data-a="note" data-v="${l.id}">Note</button><button data-a="comp" data-v="${l.id}">${l.comp ? 'Undo free' : 'Free'}</button><button class="bad" data-a="void" data-v="${l.id}">${l.saved ? 'Void' : 'Remove'}</button>${lineGroups(l).length && l.id !== sel ? `<button data-a="sel" data-v="${l.id}">Add-ons</button>` : ''}</div>${l.id === sel ? addonButtons(l) : ''}</div>`).join('') || `<p class="empty">Tap an item to start the order.${cleared ? '<br><br><button data-a="undo">Bring back cleared order</button>' : ''}</p>`}</div>
+        <div class="row"><button data-a="less" data-v="${l.id}" aria-label="One less">−</button><button data-a="more" data-v="${l.id}" aria-label="One more" ${l.comp ? 'disabled' : ''}>+</button><button data-a="note" data-v="${l.id}">Note</button><button data-a="comp" data-v="${l.id}">${l.comp ? 'Undo free' : 'Free'}</button><button class="bad" data-a="void" data-v="${l.id}">${l.saved ? 'Void' : 'Remove'}</button>${lineGroups(l).length ? `<button data-a="sel" data-v="${l.id}">Add-ons</button>` : ''}</div></div>`).join('') || `${lastPaid ? `<div class="paid" role="status"><b>Order ${lastPaid.id} paid</b>${lastPaid.change ? `<span>Change to give</span><strong>${fmt(lastPaid.change)}</strong>` : ''}</div>` : ''}<p class="empty">Tap an item to start the order.${cleared ? '<br><br><button data-a="undo">Bring back cleared order</button>' : ''}</p>`}</div>
       <div class="tot">${t.comp || t.disc || (S.tax && !S.taxIn) ? `<p><span>Subtotal</span><span>${fmt(t.gross)}</span></p>` : ''}
         ${t.comp ? `<p><span>Complimentary</span><span>${fmt(-t.comp)}</span></p>` : ''}
         ${t.disc ? `<p><span>Discount${cart.disc.pct ? ` ${cart.disc.pct}%` : ''}</span><span>${fmt(-t.disc)}</span></p>` : ''}
         ${S.tax ? `<p><span>Tax ${S.tax}%${S.taxIn ? ' (included)' : ''}</span><span>${fmt(t.tax)}</span></p>` : ''}
         <p class="big"><span>Total</span><span>${fmt(t.total)}</span></p>${fmt2(t.total) ? `<p class="mute"><span></span><span>${esc(fmt2(t.total))}</span></p>` : ''}</div>
-      <div class="acts"><button data-a="disc" ${none ? 'disabled' : ''}>Discount</button><button data-a="compAll" ${none ? 'disabled' : ''}>All free</button><button data-a="bill" ${none ? 'disabled' : ''}>Print bill</button>
+      <div class="acts"><button data-a="disc" ${none ? 'disabled' : ''}>Discount</button><button data-a="compAll" ${none ? 'disabled' : ''}>All free</button><button data-a="bill">${none ? 'Print last' : 'Print bill'}</button>
         <button class="go" data-a="pay" ${none ? 'disabled' : ''}>Pay ${fmt(t.total)}</button><button style="grid-column:1/-1" data-a="hold" ${none ? 'disabled' : ''}>Save as open order</button></div>
     </section></div>`;
   },
@@ -222,7 +230,7 @@ const SCREENS = {
   },
   async orders() {
     const list = (await inRange()).sort((a, b) => b.id - a.id);
-    return `<div class="page"><h2>Paid orders</h2>${rangePicker()}<div class="box">${list.length ? `<table><tr><th>No.</th><th>Time</th><th>Items</th><th class="num">Total</th><th></th></tr>${list.map(o => `<tr class="${o.void ? 'off' : ''}"><td>${o.id}</td><td>${time(o.at)}</td><td>${o.lines.map(l => `${l.qty} × ${esc(l.name)}`).join(', ')}${o.void ? `<div class="tag void">Voided: ${esc(o.void.reason)}</div>` : ''}</td><td class="num">${fmt(o.t.total)}</td><td class="num"><button data-a="view" data-v="${o.id}">View</button></td></tr>`).join('')}</table>` : '<p class="empty">No orders in this period.</p>'}</div></div>`;
+    return `<div class="page"><h2>Paid orders</h2>${rangePicker()}<div class="box">${list.length ? `<table><tr><th>No.</th><th>Time</th><th>Items</th><th class="num">Total</th><th></th></tr>${list.map(o => `<tr class="${o.void ? 'off' : ''}"><td>${o.id}</td><td>${time(o.at)}</td><td>${o.lines.map(l => `${l.qty} × ${esc(l.name)}`).join(', ')}${o.void ? `<div class="tag void">Voided: ${esc(o.void.reason)}</div>` : ''}</td><td class="num">${fmt(o.t.total)}</td><td class="num"><button data-a="reprint" data-v="${o.id}">Print</button> <button data-a="view" data-v="${o.id}">View</button></td></tr>`).join('')}</table>` : '<p class="empty">No orders in this period.</p>'}</div></div>`;
   },
   menu() {
     return `<div class="page"><div class="row"><h2 class="sp">Menu</h2><button class="go" data-a="edit" data-v="">Add item</button></div><br><div class="box">${items.length ? `<table><tr><th>Item</th><th>Category</th><th class="num">Price</th><th></th></tr>${cats().flatMap(c => items.filter(i => i.cat === c)).map(i => `<tr class="${i.on ? '' : 'off'}"><td>${esc(iconOf(i))} <b>${esc(i.name)}</b>${i.on ? '' : ' (hidden)'}${i.opts.length ? `<div class="mute">${i.opts.map(o => `${esc(o.name)} +${fmt(o.price)}`).join(', ')}</div>` : ''}${addonsFor(i).length ? `<div class="mute">Add-ons: ${addonsFor(i).map(g => esc(g.name)).join(', ')}</div>` : ''}</td><td>${esc(i.cat)}</td><td class="num">${fmt(i.price)}</td><td class="num"><button data-a="up" data-v="${esc(i.id)}" aria-label="Move ${esc(i.name)} up">↑</button> <button data-a="down" data-v="${esc(i.id)}" aria-label="Move ${esc(i.name)} down">↓</button> <button data-a="edit" data-v="${esc(i.id)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">Your menu is empty. Add your first item.</p>'}</div></div>`;
@@ -234,7 +242,7 @@ const SCREENS = {
     const p = (a, b) => `<tr><td>${a}</td><td class="num">${b}</td></tr>`;
     return `<div class="page"><h2>Reports</h2>${rangePicker()}<div class="two">
       <div><h3>Sales</h3><div class="box"><table>${p('Paid orders', r.count)}${p('Items sold at menu price', fmt(r.gross))}${p('Complimentary', fmt(-r.comp))}${p('Discounts', fmt(-r.disc))}${S.tax || r.tax ? p('Tax in total', fmt(r.tax)) : ''}${p('<b>Total sales</b>', `<b>${fmt(r.total)}</b>`)}${p('Paid in cash', fmt(r.cash))}${p('Paid by card', fmt(r.card))}</table></div><br><button data-a="csv">Download orders for Excel</button></div>
-      <div><h3>Cash drawer</h3>${c ? `<div class="box"><table>${p('Opening cash', fmt(shift.float))}${p('Cash sales', fmt(c.sales))}${p('Cash refunds from voids', fmt(-c.refunds))}${p('Cash added or taken out', fmt(c.moves))}${p('<b>Should be in drawer</b>', `<b>${fmt(c.expected)}</b>`)}</table></div><p class="mute">Day opened ${time(shift.openedAt)}</p><div class="row"><button data-a="move">Cash in or out</button><button class="go" data-a="close">Close the day</button></div>` : '<p class="mute">The day is not open yet.</p><button class="go" data-a="openDay">Open the day</button>'}</div>
+      <div><h3>Cash drawer</h3>${c ? `<div class="box"><table>${p('Opening cash', fmt(shift.float))}${p('Cash sales', fmt(c.sales))}${p('Cash refunds from voids', fmt(-c.refunds))}${p('Cash added or taken out', fmt(c.moves))}${p('<b>Should be in drawer</b>', `<b>${fmt(c.expected)}</b>`)}</table></div><p class="mute">Day opened ${time(shift.openedAt)}</p><div class="row"><button data-a="float">Change opening cash</button><button data-a="move">Cash in or out</button><button class="go" data-a="close">Close the day</button></div>` : '<p class="mute">The day is not open yet.</p><button class="go" data-a="openDay">Open the day</button>'}</div>
       <div><h3>Best sellers</h3><div class="box">${r.items.length ? `<table><tr><th>Item</th><th class="num">Qty</th><th class="num">Value</th></tr>${r.items.map(i => `<tr><td>${esc(i.name)}</td><td class="num">${i.qty}</td><td class="num">${fmt(i.value)}</td></tr>`).join('')}</table>` : '<p class="empty">No sales in this period.</p>'}</div><p class="mute">Value is before order discounts. Free items count in quantity only.</p></div>
       <div><h3>Voids</h3><div class="box">${voids.length ? `<table>${voids.reverse().map(v => `<tr><td>${esc(v.what)}<div class="mute">${time(v.at)} · ${esc(v.reason)}</div></td><td class="num">${fmt(v.amount)}</td></tr>`).join('')}</table>` : '<p class="empty">No voids in this period.</p>'}</div>
       <h3>Complimentary</h3><div class="box">${r.comps.length ? `<table>${r.comps.map(l => `<tr><td>${l.qty} × ${esc(l.name)}<div class="mute">Order ${l.order} · ${esc(l.comp)}</div></td><td class="num">${fmt(l.price * l.qty)}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing given free in this period.</p>'}</div></div>
@@ -255,7 +263,7 @@ const form = body => `<form id="setForm">${body}<p class="err" role="alert"></p>
 const count = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => [a + k, a + k]);
 const SETTINGS = {
   shop: () => form(`<div class="two"><div>
-    ${field('shop', 'Shop name', '', 'required maxlength="40"')}${field('info', 'Address or phone', 'Printed at the top of the receipt')}${field('footer', 'Message at the bottom of the receipt')}${pick('paper', 'Receipt paper', [[80, '80 mm'], [58, '58 mm']])}</div><div>
+    ${field('shop', 'Shop name', '', 'required maxlength="40"')}${field('info', 'Address or phone', 'Printed at the top of the receipt')}${field('footer', 'Message at the bottom of the receipt')}${pick('paper', 'Receipt paper', [[80, '80 mm'], [58, '58 mm']])}${tick('autoPrint', 'Print the receipt automatically after payment')}</div><div>
     ${field('cur', 'Currency symbol', '', 'required maxlength="5"')}${pick('dec', 'Decimals', [[2, '3.50'], [0, '350 (no decimals)']])}${field('cur2', 'Second currency', 'Optional. Shows the total in another currency too', 'maxlength="5"')}${field('rate', 'Second currency rate', 'How much of it equals 1 of the main currency', 'inputmode="decimal"')}</div><div>
     ${field('tax', 'Tax %', 'Leave empty for no tax', 'inputmode="decimal"')}${tick('taxIn', 'Menu prices already include tax')}<br>
     ${field('pin', 'Manager PIN', 'Asked for voids, free items, discounts, Menu, Reports and Settings. Leave empty to turn off', 'type="password" inputmode="numeric" autocomplete="new-password"')}</div></div>`),
@@ -263,7 +271,7 @@ const SETTINGS = {
     ${pick('cols', 'Columns on tablet or computer', [[0, 'Automatic'], ...count(2, 10)], 'How many item buttons sit side by side')}${pick('colsPhone', 'Columns on a phone', count(1, 4))}${pick('size', 'Button size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div><div>
     ${pick('side', 'Order panel', [['right', 'On the right'], ['left', 'On the left']])}${pick('theme', 'Colour', Object.entries(THEMES).map(([k, v]) => [k, v[0]]))}${tick('icons', 'Show icons on buttons')}${tick('prices', 'Show prices on buttons')}</div></div>`),
   cats: () => `<div class="row"><p class="mute sp">This is the order they appear on the Sell screen.</p><button class="go" data-a="catEdit" data-v="">Add category</button></div><br><div class="box">${allCats().length ? `<table>${allCats().map(c => `<tr><td><span class="dot" style="background:${esc(c.color)}">${esc(c.icon)}</span> <b>${esc(c.name)}</b></td><td class="mute">${items.filter(i => i.cat === c.name).length} items</td><td class="num"><button data-a="catUp" data-v="${esc(c.name)}" aria-label="Move ${esc(c.name)} up">↑</button> <button data-a="catDown" data-v="${esc(c.name)}" aria-label="Move ${esc(c.name)} down">↓</button> <button data-a="catEdit" data-v="${esc(c.name)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">No categories yet.</p>'}</div>`,
-  addons: () => `<div class="row"><p class="mute sp">Make a group once, such as Milk or Syrup, and use it on many items.</p><button class="go" data-a="addonEdit" data-v="">Add a group</button></div><br><div class="box">${S.addons.length ? `<table>${S.addons.map(g => `<tr><td><b>${esc(g.name)}</b><div class="mute">${g.opts.map(o => `${esc(o.name)} +${fmt(o.price)}`).join(', ')}</div><div class="mute">For: ${esc([...g.cats, ...items.filter(i => g.items.includes(i.id)).map(i => i.name)].join(', ') || 'nothing yet')}</div></td><td>${g.one ? 'Choose one' : 'Choose any'}${g.must ? ', required' : ''}</td><td class="num"><button data-a="addonEdit" data-v="${esc(g.id)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">No add-ons yet. Add your first group.</p>'}</div>`,
+  addons: () => `<div class="row"><p class="mute sp">Make a group once, such as Milk or Syrup, and use it on many items.</p><button class="go" data-a="addonEdit" data-v="">Add a group</button></div><br><div class="box">${S.addons.length ? `<table>${S.addons.map(g => `<tr><td><b>${esc(g.name)}</b><div class="mute">${g.opts.map(o => `${esc(o.name)} +${fmt(o.price)}`).join(', ')}</div><div class="mute">For: ${esc([...g.cats, ...items.filter(i => g.items.includes(i.id)).map(i => i.name)].join(', ') || 'everything')}</div></td><td>${g.one ? 'Choose one' : 'Choose any'}${g.must ? ', required' : ''}</td><td class="num"><button data-a="addonEdit" data-v="${esc(g.id)}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">No add-ons yet. Add your first group.</p>'}</div>`,
   quick: () => form(`<p class="mute">The buttons that save you typing. One per line.</p><div class="two">${listBox('voidWhy', 'Void reasons', 'Shown when you cancel something', S.voidWhy)}${listBox('compWhy', 'Complimentary reasons', 'Shown when you give something free', S.compWhy)}${listBox('discs', 'Discounts in %', 'Numbers only', S.discs)}${listBox('notes', 'Cash notes', 'Amounts customers often hand you', S.notes.map(plain))}</div>`),
   backup: () => `<p class="mute">Your menu, settings and sales are stored only on this device, in this browser. Download a backup often and keep it somewhere else.</p><div class="row"><button data-a="backup">Download backup</button><button data-a="restore">Restore a backup</button></div>`
 };
@@ -341,6 +349,13 @@ async function openDay() {
   shift = next;
   return true;
 }
+// The first sale opens the day by itself, starting from the cash counted at the last close.
+async function autoOpen() {
+  const last = (await read('closings')).sort((a, b) => b.closedAt - a.closedAt)[0];
+  const next = { id: uid(), openedAt: Date.now(), float: last ? last.counted : 0, moves: [] };
+  await write(s => s('kv').put(next, 'shift'));
+  shift = next;
+}
 // Takes qty off a line. A line already saved to an open order is recorded as a void.
 async function removeLine(l, qty) {
   let v = null;
@@ -396,7 +411,7 @@ const A = {
     if (['menu', 'reports', 'settings'].includes(v) && !['menu', 'reports', 'settings'].includes(tab) && !(await manager())) return;
     tab = v; await draw(); $('#main').scrollTop = 0;
   },
-  cat(v) { cat = v; return draw(); },
+  cat(v) { cat = v; return draw().then(() => { const g = $('.left .grid, .addons'); if (g) g.scrollTop = 0; }); },
   cartUp() { cartUp = !cartUp; return draw(); },
   async add(id) {
     const i = items.find(x => x.id === id);
@@ -410,7 +425,7 @@ const A = {
       const l = { id: uid(), item: id, name: i.name, opts: picks.map(p => p.name), picks, price: i.price + sum(picks, p => p.price), qty: 1, note: '', comp: '', saved: false };
       cart.lines.push(l); sel = l.id;
     }
-    cleared = null;
+    cleared = lastPaid = null;
     await changed(); showLine();
   },
   async opt(v) {
@@ -423,7 +438,7 @@ const A = {
     l.picks = picks; l.opts = picks.map(p => p.name);
     await changed(); showLine();
   },
-  async sel(id) { sel = id; await draw(); showLine(); },
+  async sel(id) { sel = id; cat = ADDONS; cartUp = false; await draw(); showLine(); },
   async undo() { if (cleared && !cart.lines.length) { cart = cleared; cleared = null; await changed(); } },
   async more(id) {
     const l = lineOf(id);
@@ -477,7 +492,7 @@ const A = {
       await storeEdit(v);
       return draw();
     }
-    cleared = cart; cart = blank();
+    cleared = cart; cart = blank(); if (cat === ADDONS) cat = '';
     await changed();
   },
   async hold() {
@@ -486,7 +501,7 @@ const A = {
     const t = { ...cart, name: r.n, at: cart.at || Date.now(), lines: cart.lines.map(l => ({ ...l, saved: true })) };
     const next = tickets.some(x => x.id === t.id) ? tickets.map(x => (x.id === t.id ? t : x)) : [...tickets, t], empty = blank();
     await write(s => { s('kv').put(next, 'tickets'); s('kv').put(empty, 'cart'); });
-    tickets = next; cart = empty; cartUp = false; cleared = null;
+    tickets = next; cart = empty; cartUp = false; cleared = null; if (cat === ADDONS) cat = '';
     await draw(); toast('Saved to open orders');
   },
   async resume(id) {
@@ -495,40 +510,45 @@ const A = {
       const unsaved = cart.lines.length && (!old || JSON.stringify(old) !== JSON.stringify(cart));
       if (unsaved) return toast('Finish, save or clear the order in Sell first');
       cart = structuredClone(tickets.find(t => t.id === id));
-      cleared = null; await saveCart();
+      cleared = lastPaid = null; await saveCart();
     }
     tab = 'sell'; cartUp = true; await draw();
   },
-  bill() { printOut(receipt(snap())); },
+  async bill() {
+    if (cart.lines.length) return printOut(receipt(snap()));
+    const n = await getKv('lastNo');
+    return n ? A.reprint(n) : toast('No receipt to print yet');
+  },
+  async reprint(n) { const [o] = await read('orders', +n); if (o) printOut(receipt(o)); },
   async pay() {
-    if (!shift && !(await openDay())) return;
-    const t = totals(cart), due = t.total;
-    let r;
-    if (due === 0) r = (await confirmBox('Nothing to pay', 'Finish this free order?', 'Finish')) && { pay: [], received: 0, change: 0 };
-    else {
-      const notes = [...new Set([due, ...S.notes.filter(n => n > due)])].slice(0, 8);
+    if (!shift) await autoOpen();
+    const due = totals(cart).total;
+    let r = { pay: [], received: 0, change: 0 };
+    if (due > 0) {
+      const notes = [...new Set(S.notes)].filter(n => n > due).sort((a, b) => a - b).slice(0, 5);
       r = await ask('Payment', `<p class="due">${fmt(due)}</p>${fmt2(due) ? `<p class="mute">${esc(fmt2(due))}</p>` : ''}
-        <div class="seg"><label><input type="radio" name="m" value="cash" checked>Cash</label><label><input type="radio" name="m" value="card">Card</label><label><input type="radio" name="m" value="split">Cash + card</label></div>
-        <div id="cashBox"><div class="chips">${notes.map(n => `<button type="button" data-to="c" data-fill="${plain(n)}">${n === due ? 'Exact' : fmt(n)}</button>`).join('')}</div><label><span id="cl">Cash received</span><input name="c" inputmode="decimal" autocomplete="off" value="${plain(due)}"></label></div><p id="ch" style="font-weight:600;font-size:1.2rem;margin:0" aria-live="polite"></p>`,
-      d => {
-        const m = d.get('m');
-        if (m === 'card') return { pay: [{ m: 'card', amt: due }], received: 0, change: 0 };
-        const c = money(d.get('c'));
-        if (c === null) throw 'Enter the cash amount';
-        if (m === 'split') { if (c <= 0 || c >= due) throw 'The cash part must be less than the total'; return { pay: [{ m: 'cash', amt: c }, { m: 'card', amt: due - c }], received: c, change: 0 }; }
-        if (c < due) throw `Still missing ${fmt(due - c)}`;
-        return { pay: [{ m: 'cash', amt: due }], received: c, change: c - due };
+        <label>How much did they give you?<input name="c" class="cash" inputmode="decimal" autocomplete="off" placeholder="${plain(due)}" autofocus></label>
+        <div class="chips"><button type="button" data-note="${plain(due)}">Exact</button>${notes.map(n => `<button type="button" data-note="${plain(n)}">${fmt(n)}</button>`).join('')}</div>
+        <button type="button" id="card" style="width:100%">Card</button><p id="ch" aria-live="polite"></p>`,
+      (d, f) => {
+        const card = f.dataset.card, text = d.get('c').trim(), c = text ? money(text) : null;
+        delete f.dataset.card;
+        if (text && c === null) throw 'Enter an amount such as 10';
+        if (card) return c > 0 && c < due ? { pay: [{ m: 'cash', amt: c }, { m: 'card', amt: due - c }], received: c, change: 0 } : { pay: [{ m: 'card', amt: due }], received: 0, change: 0 };
+        const got = text ? c : due;
+        if (got < due) throw `Still missing ${fmt(due - got)}`;
+        return { pay: [{ m: 'cash', amt: due }], received: got, change: got - due };
       }, 'Paid', f => {
-        const up = e => {
-          const m = f.elements.m.value;
-          if (e?.target.name === 'm') f.elements.c.value = m === 'split' ? '' : plain(due);
-          const c = money(f.elements.c.value);
-          f.querySelector('#cashBox').hidden = m === 'card';
-          f.querySelector('.chips').hidden = m === 'split';
-          f.querySelector('#cl').textContent = m === 'split' ? 'Cash part' : 'Cash received';
-          f.querySelector('#ch').textContent = m === 'cash' && c > due ? `Change ${fmt(c - due)}` : m === 'split' && c > 0 && c < due ? `Card ${fmt(due - c)}` : '';
-        };
-        f.addEventListener('input', up); up();
+        const opened = Date.now(), i = f.elements.c;
+        // A double tap on Pay must not land on one of these buttons and finish the sale.
+        const tap = fn => () => { if (Date.now() - opened > 350) { fn(); f.requestSubmit(); } };
+        f.querySelectorAll('[data-note]').forEach(b => { b.onclick = tap(() => { i.value = b.dataset.note; }); });
+        f.querySelector('#card').onclick = tap(() => { f.dataset.card = 1; });
+        i.addEventListener('input', () => {
+          const c = money(i.value);
+          f.querySelector('#ch').textContent = c > due ? `Change ${fmt(c - due)}` : '';
+          f.querySelector('#card').textContent = c > 0 && c < due ? `Rest by card ${fmt(due - c)}` : 'Card';
+        });
       });
     }
     if (!r) return;
@@ -536,9 +556,10 @@ const A = {
     const n = ((await getKv('lastNo')) || 0) + 1, left = tickets.filter(x => x.id !== cart.id), empty = blank();
     o.id = n;
     await write(s => { s('orders').add(o); s('kv').put(n, 'lastNo'); s('kv').put(left, 'tickets'); s('kv').put(empty, 'cart'); });
-    tickets = left; cart = empty; cartUp = false; cleared = null;
+    tickets = left; cart = empty; cartUp = false; cleared = null; if (cat === ADDONS) cat = ''; lastPaid = o;
     await draw();
-    if (await ask(`Order ${n} paid`, o.change ? `<p class="mute" style="margin:0">Change to give</p><p class="due">${fmt(o.change)}</p>` : '', () => true, 'Print receipt', f => { f.querySelector('.x').textContent = 'Next order'; })) printOut(receipt(o));
+    if (o.change) toast(`Order ${n} paid. Change ${fmt(o.change)}`, 7000);
+    if (S.autoPrint) { await new Promise(ok => setTimeout(ok, 60)); printOut(receipt(o)); } // lets the change appear first
   },
   async view(v) {
     const [o] = await read('orders', +v);
@@ -550,7 +571,7 @@ const A = {
     if (act === 'print') printOut(receipt(o));
     if (act === 'void') {
       if (!(await manager())) return;
-      if (!shift && !(await openDay())) return;
+      if (!shift) await autoOpen();
       const cash = paid(o, 'cash'), card = paid(o, 'card');
       const give = [cash && `${fmt(cash)} in cash`, card && `${fmt(card)} on the card machine`].filter(Boolean).join(' and ');
       const r = await ask(`Void order ${o.id}`, `<p>${give ? `Give back ${give}.` : 'This order was free.'} The order stays in the list, marked as voided.</p>${reasonField(S.voidWhy)}`, d => ({ reason: reasonOf(d) }), 'Void order');
@@ -561,7 +582,7 @@ const A = {
     }
   },
   async edit(id) {
-    const i = items.find(x => x.id === id) || { id: uid(), name: '', cat: cat || cats()[0] || '', price: null, on: true, opts: [] };
+    const i = items.find(x => x.id === id) || { id: uid(), name: '', cat: (cat !== ADDONS && cat) || cats()[0] || '', price: null, on: true, opts: [] };
     let del = false;
     const r = await ask(id ? 'Edit item' : 'Add item', `<label>Name<input name="name" value="${esc(i.name)}" maxlength="40" autocomplete="off" ${id ? '' : 'autofocus'}></label>
       <label>Price<input name="price" inputmode="decimal" autocomplete="off" value="${i.price === null ? '' : plain(i.price)}"></label>
@@ -599,7 +620,7 @@ const A = {
     }, 'Save', f => { const b = f.querySelector('#del'); if (b) b.onclick = () => { del = true; $('#dlg').close(); }; });
     if (!r && !del) return;
     const next = del ? list.filter(x => x.name !== name) : name ? list.map(x => (x.name === name ? r : x)) : [...list, r];
-    const addons = S.addons.map(g => ({ ...g, cats: g.cats.flatMap(x => (x !== name ? [x] : del ? [] : [r.name])) }));
+    const addons = S.addons.map(g => ({ ...g, cats: g.cats.map(x => (x === name && r ? r.name : x)) }));
     await saveSet({ cats: next, addons }, r && name ? items.map(i => (i.cat === name ? { ...i, cat: r.name } : i)) : items);
   },
   async addonEdit(id) {
@@ -609,7 +630,7 @@ const A = {
       <label>Choices<small>One per line with the added price, e.g. Oat milk 0.75. No price means free</small><textarea name="opts" rows="4">${optsText(g.opts)}</textarea></label>
       <label>The customer can<select name="one"><option value="">Choose any number</option><option value="1" ${g.one ? 'selected' : ''}>Choose only one</option></select></label>
       <label class="chk"><input type="checkbox" name="must" ${g.must ? 'checked' : ''}>Always needs a choice (starts on the first one)</label>
-      <fieldset><legend>Use it on</legend>${cats().map(c => `<label class="chk"><input type="checkbox" name="cats" value="${esc(c)}" ${g.cats.includes(c) ? 'checked' : ''}>Everything in ${esc(c)}</label><details ${items.some(i => i.cat === c && g.items.includes(i.id)) ? 'open' : ''}><summary>Or only some ${esc(c)}</summary>${items.filter(i => i.cat === c).map(i => `<label class="chk"><input type="checkbox" name="items" value="${esc(i.id)}" ${g.items.includes(i.id) ? 'checked' : ''}>${esc(i.name)}</label>`).join('')}</details>`).join('')}</fieldset>
+      <fieldset><legend>Use it on</legend><p class="mute">Tick nothing to use it on everything.</p>${cats().map(c => `<label class="chk"><input type="checkbox" name="cats" value="${esc(c)}" ${g.cats.includes(c) ? 'checked' : ''}>Everything in ${esc(c)}</label><details ${items.some(i => i.cat === c && g.items.includes(i.id)) ? 'open' : ''}><summary>Or only some ${esc(c)}</summary>${items.filter(i => i.cat === c).map(i => `<label class="chk"><input type="checkbox" name="items" value="${esc(i.id)}" ${g.items.includes(i.id) ? 'checked' : ''}>${esc(i.name)}</label>`).join('')}</details>`).join('')}</fieldset>
       ${id ? '<button type="button" class="bad" id="del">Delete group</button>' : ''}`, d => {
       const name = d.get('name').trim(), opts = parseOpts(d.get('opts'));
       if (!name) throw 'Enter a group name';
@@ -620,6 +641,13 @@ const A = {
     if (r) await saveSet({ addons: id ? S.addons.map(x => (x.id === id ? r : x)) : [...S.addons, r] });
   },
   async openDay() { if (await openDay()) await draw(); },
+  async float() {
+    const r = await ask('Opening cash', `<label>Cash in the drawer when the day started<input name="f" inputmode="decimal" autocomplete="off" value="${plain(shift.float)}" autofocus></label>`, d => { const m = money(d.get('f')); if (m === null) throw 'Enter an amount'; return { m }; }, 'Save');
+    if (!r) return;
+    const next = { ...shift, float: r.m };
+    await write(s => s('kv').put(next, 'shift'));
+    shift = next; await draw();
+  },
   async move() {
     const r = await ask('Cash in or out', '<div class="seg"><label><input type="radio" name="d" value="-1" checked>Take out</label><label><input type="radio" name="d" value="1">Put in</label></div><label>Amount<input name="a" inputmode="decimal" autocomplete="off"></label>' + reasonField(['Milk', 'Supplies', 'Change', 'Owner']), d => { const m = money(d.get('a')); if (!m) throw 'Enter an amount'; return { at: Date.now(), amt: m * +d.get('d'), reason: reasonOf(d) }; }, 'Save');
     if (!r) return;

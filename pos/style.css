@@ -52,10 +52,16 @@ h2{margin:0 0 12px;font-size:1.35rem}h3{margin:22px 0 8px;font-size:1.05rem}
 .item i{font-style:normal;font-size:1.7em;line-height:1.2}
 .sell.flip{grid-template-columns:minmax(310px,370px) 1fr}
 .flip .cart{order:-1;border-left:0;border-right:1px solid var(--line)}
-.ao{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
-.ao span{flex-basis:100%}
-.ao button.on{background:var(--deep);border-color:var(--deep);color:#fff}
-#phoneOpts{display:none}
+.ln.sel{box-shadow:inset 4px 0 var(--go);padding-left:12px}
+.addons{overflow:auto;flex:1;padding:12px}
+.addons .grid{padding:0;overflow:visible}
+.addons .item{background:var(--card);border-color:var(--line)}
+.addons .item.on{background:var(--deep);color:#fff}
+.paid{text-align:center;padding:18px 0 0}
+.paid span,.paid strong{display:block}
+.paid strong{font-size:2.2rem;font-variant-numeric:tabular-nums}
+input.cash{font-size:1.6rem;min-height:58px}
+#ch{font-weight:600;font-size:1.3rem;margin:10px 0 0;min-height:1.4em}
 /* lists */
 .box{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow-x:auto}
 table{border-collapse:collapse;width:100%}
@@ -106,9 +112,9 @@ dialog .end button{flex:1}
   .sell,.sell.flip{display:block}.left{height:100%}
   .cart{display:none;position:fixed;inset:0;z-index:5;border:0;padding-top:env(safe-area-inset-top)}
   .cart.up{display:flex}
+  .cats{flex-wrap:wrap}
   .grid{grid-template-columns:var(--colsPhone)}
   .item{padding:8px;font-size:min(15px,var(--tileText))}
-  #phoneOpts{display:block;padding:8px 12px;background:var(--card);border-top:1px solid var(--line);max-height:34dvh;overflow:auto;flex:none}
   #showCart{display:block;margin:8px 12px;min-height:54px;flex:none}#hideCart{display:block}
 }
 @media print{
